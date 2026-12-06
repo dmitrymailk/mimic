@@ -38,7 +38,7 @@
 	{#if app.rowFilter !== "all"}<span class="text-xs text-slate-500">{shown.length} из {rows.length}</span>{/if}
 	{#if shown.length}
 		<button onclick={toggleAll} class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
-			title="раскрыть все строки вместе со скриншотами — смотреть прогон подряд">{allOpen ? "▴ свернуть все" : "▾ развернуть все"}</button>
+			title="раскрыть все строки вместе со скриншотами — смотреть запуск подряд">{allOpen ? "▴ свернуть все" : "▾ развернуть все"}</button>
 	{/if}
 	{#if judged.pass + judged.fail + judged.wait + judged.judging}
 		<span class="text-xs text-slate-500">судья:
@@ -47,18 +47,18 @@
 			<span class={judged.wait ? "text-amber-600 dark:text-amber-400" : ""}>{judged.wait} ждут</span>{#if judged.judging} · <span class="text-violet-600">{judged.judging} оценивает</span>{/if}</span>
 	{/if}
 	{#if waiting.length}
-		<button onclick={() => requestJudge(waiting)} title="позвать судью на все прогоны этой таблицы без вердикта"
+		<button onclick={() => requestJudge(waiting)} title="позвать судью на все запуски этой таблицы без вердикта"
 			class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">⚖ оценить ждущие ({waiting.length})</button>
 	{/if}
 	<span class="text-xs text-slate-400" title="модель судьи из config.yaml">● судья: {app.data?.engine?.judge_model || "модель по умолчанию"}</span>
-	<div class="ml-auto">{#if app.batchId}<a href="#top" onclick={(e) => { e.preventDefault(); app.batchId = null; }} class="text-xs text-indigo-600 hover:underline dark:text-indigo-400">← к текущему прогону</a>{/if}</div>
+	<div class="ml-auto">{#if app.batchId}<a href="#top" onclick={(e) => { e.preventDefault(); app.batchId = null; }} class="text-xs text-indigo-600 hover:underline dark:text-indigo-400">← к текущему запуску</a>{/if}</div>
 </div>
 
 <div class="rounded-lg border border-slate-200 dark:border-slate-800 {anyOpen ? '' : 'scroll-thin max-h-[calc(100vh-330px)] overflow-auto'}">
 	<table class="w-full text-sm">
 		<thead class="{anyOpen ? '' : 'sticky top-0 z-10'} bg-slate-50 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
 			<tr>
-				<th class="px-3 py-2 text-left font-medium">Прогон</th><th class="px-3 py-2 text-left font-medium">Кейс</th>
+				<th class="px-3 py-2 text-left font-medium">Запуск</th><th class="px-3 py-2 text-left font-medium">Кейс</th>
 				<th class="px-3 py-2 text-left font-medium">Вердикт</th><th class="px-3 py-2 text-right font-medium">Время</th>
 				<th class="px-3 py-2 text-right font-medium">Шаги</th>
 			</tr>
@@ -71,7 +71,7 @@
 						<div class="flex flex-col items-start gap-1">
 							<CopyBtn text={v.id} label="⧉ ID" />
 							{#if ACTIVE.has(v.status)}<Pill text={STATUS_RU[v.status]} kind="run" />{:else if v.status !== "done"}<Pill text={STATUS_RU[v.status] || v.status} kind="warn" />{/if}
-							{#if !ACTIVE.has(v.status)}<button type="button" onclick={() => deleteRunRow(v.id)} title="убрать кейс из прогона: итоги пересчитаются"
+							{#if !ACTIVE.has(v.status)}<button type="button" onclick={() => deleteRunRow(v.id)} title="убрать кейс из запуска: итоги пересчитаются"
 								class="rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40">✕ убрать</button>{/if}
 						</div>
 					</td>

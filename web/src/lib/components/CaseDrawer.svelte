@@ -41,7 +41,7 @@
 			<div class="flex flex-wrap items-center gap-2">
 				<button class={btn} title="предыдущий (←)" onclick={() => stepCase(-1)}>←</button>
 				<button class={btn} title="следующий (→)" onclick={() => stepCase(1)}>→</button>
-				<button class="rounded-lg bg-indigo-600 px-3 py-1 text-sm font-semibold text-white hover:bg-indigo-700" onclick={() => { startRun([c.id]); closeCase(); }}>▶ прогнать</button>
+				<button class="rounded-lg bg-indigo-600 px-3 py-1 text-sm font-semibold text-white hover:bg-indigo-700" onclick={() => { startRun([c.id]); closeCase(); }}>▶ запустить</button>
 				<button class="{btn} text-slate-500" onclick={closeCase}>закрыть ✕</button>
 			</div>
 		</div>
@@ -56,7 +56,7 @@
 				{#if c.error}<div class="rounded-lg bg-rose-50 px-3 py-2 text-rose-800 dark:bg-rose-950 dark:text-rose-200">{c.error}</div>{/if}
 			</div>
 			<div class="scroll-thin min-h-0 overflow-y-auto p-5 text-sm">
-				<div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Прогоны кейса · {runs.length}</div>
+				<div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Запуски кейса · {runs.length}</div>
 				{#each runs as r (r.id)}
 					<button onclick={() => goRun(r)} class="mb-2 block w-full rounded-xl border border-slate-200 px-3 py-2 text-left hover:border-indigo-400 dark:border-slate-700">
 						<div class="flex flex-wrap items-center gap-2 text-xs">

@@ -36,7 +36,7 @@
 		{/if}
 		<div class="ml-auto">
 			{#if active}
-				<div class="flex items-center gap-2 text-xs"><Pill text="прогон идёт" kind="run" />
+				<div class="flex items-center gap-2 text-xs"><Pill text="запуск идёт" kind="run" />
 					<span class="font-medium">{active.label}</span><span class="text-slate-500">{active.done}/{active.total}</span>
 					{#if shownBatchId() !== active.id}<a href="#/batch/{active.id}" onclick={(e) => { e.preventDefault(); app.batchId = null; }} class="text-indigo-600 hover:underline">открыть</a>{/if}
 				</div>

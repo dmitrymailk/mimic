@@ -19,7 +19,7 @@
 		if (k >= 0) { at = k; shotsOpen = true; }
 	}
 	const args = (input) => Object.entries(input || {}).filter(([k]) => k !== "what").map(([k, x]) => `${k}=${JSON.stringify(x)}`).join(", ");
-	const judgeText = $derived(j?.status === "done" ? `Прогон Mimic ${v.id} (${v.case_id}): судья — ${j.verdict === "pass" ? "пройден" : "не пройден"}. ${j.reason}` : "");
+	const judgeText = $derived(j?.status === "done" ? `Запуск Mimic ${v.id} (${v.case_id}): судья — ${j.verdict === "pass" ? "пройден" : "не пройден"}. ${j.reason}` : "");
 </script>
 
 {#if !d}
@@ -41,12 +41,12 @@
 		</div>
 	{:else if j && ["queued", "judging"].includes(j.status)}
 		<div class="mb-3 rounded-xl bg-violet-50 px-4 py-2.5 text-[12.5px] text-violet-900 ring-1 ring-violet-200 dark:bg-violet-950/40 dark:text-violet-200 dark:ring-violet-900">
-			{j.status === "queued" ? "Судья в очереди…" : "Судья смотрит запись прогона…"}</div>
+			{j.status === "queued" ? "Судья в очереди…" : "Судья смотрит запись запуска…"}</div>
 	{:else if j?.status === "error"}
 		<div class="mb-3 rounded-xl bg-amber-50 px-4 py-2.5 text-[12.5px] text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-900">Судья не справился: {j.error}</div>
 	{:else if !active}
 		<div class="mb-3 rounded-xl bg-amber-50 px-4 py-2.5 text-[12.5px] text-amber-900 ring-1 ring-amber-200 dark:bg-amber-950/40 dark:text-amber-200 dark:ring-amber-900">
-			Судья ещё не смотрел этот прогон — «⚖ оценить» ниже, или скопируйте ID прогона агенту.</div>
+			Судья ещё не смотрел этот запуск — «⚖ оценить» ниже, или скопируйте ID запуска агенту.</div>
 	{/if}
 
 	<div class="mb-3 grid gap-3" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr))">

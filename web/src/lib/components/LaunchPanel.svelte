@@ -60,15 +60,15 @@
 <section class="flex h-full flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
 	<div class="mb-2 flex gap-2">
 		<input bind:value={app.label} onblur={() => { if (!app.label.trim()) app.label = autoLabel(); }}
-			type="text" placeholder="метка прогона, напр. baseline" title="метка прогона: остаётся, пока вы её не смените (вписать свою или 🎲)"
+			type="text" placeholder="метка запуска, напр. baseline" title="метка запуска: остаётся, пока вы её не смените (вписать свою или 🎲)"
 			class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800" />
 		<button type="button" onclick={() => { app.label = autoLabel(); }} title="новая случайная метка"
 			class="rounded-lg border border-slate-200 px-3 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">🎲</button>
 	</div>
 	<div class="mb-2 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
 		<label class="flex items-center gap-1.5">параллельно <input bind:value={app.parallel} type="number" min="1" max="8" class="w-12 {input}" /></label>
-		<label class="ml-auto flex items-center gap-1.5" title="после каждого кейса судья сам оценит прогон; снято — вердикт по кнопке «⚖ оценить»">
-			<input bind:checked={app.autoJudge} type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> вызывать судью после прогона</label>
+		<label class="ml-auto flex items-center gap-1.5" title="после каждого кейса судья сам оценит запуск; снято — вердикт по кнопке «⚖ оценить»">
+			<input bind:checked={app.autoJudge} type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> вызывать судью после запуска</label>
 	</div>
 
 	<div class="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-2 py-1.5 text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
@@ -80,7 +80,7 @@
 		<label class="flex items-center gap-1.5" title="пауза с рамкой вокруг элемента перед каждым кликом — чтобы проследить глазами">пауза перед кликом
 			<input bind:value={app.stepDelay} disabled={app.noDelay} type="number" min="0.25" max="10" step="0.25" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-sm text-slate-900 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" /> с</label>
 		<label class="flex items-center gap-1.5"><input bind:checked={app.noDelay} type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> без задержки</label>
-		<span class="flex items-center gap-1.5" title="размер страницы во вкладке прогона: скриншот — ровно такой кадр">скриншоты
+		<span class="flex items-center gap-1.5" title="размер страницы во вкладке запуска: скриншот — ровно такой кадр">скриншоты
 			<span class="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
 				{#each [["", "окно"], ["1920x1080", "1920×1080"], ["1280x720", "1280×720"]] as [v, t] (v)}
 					<button onclick={() => (app.viewport = v)} class="rounded px-2 py-0.5 font-medium {seg(app.viewport === v)}">{t}</button>
@@ -94,9 +94,9 @@
 		{#each FILTERS as [k, t] (k)}
 			<button onclick={() => (app.caseFilter = k)} class={chip(app.caseFilter === k)}>{t} <span class="text-slate-400">{count(k)}</span></button>
 		{/each}
-		<label class="ml-auto flex items-center gap-1 text-slate-500" title="по каким прогонам считать «красные / зелёные» и плашку судьи у кейса: все вперемешку или одна метка">судья по
+		<label class="ml-auto flex items-center gap-1 text-slate-500" title="по каким запускам считать «красные / зелёные» и плашку судьи у кейса: все вперемешку или одна метка">судья по
 			<select bind:value={app.slice} class="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-				<option value="">всем прогонам</option>
+				<option value="">всем запускам</option>
 				{#each labels as l (l)}<option value={l}>метке {l}</option>{/each}
 			</select></label>
 	</div>

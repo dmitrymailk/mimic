@@ -137,7 +137,7 @@ def test_label_show_and_report(bridge, fake_claude, capsys):
     judge.execute(run["id"])
     assert runner.summary(run["id"])["label"] == "ночной"
     text = runner.describe(run["id"])
-    assert "Метка: ночной" in text and "## Шаги прогона" in text and "fail:" in text
+    assert "Метка: ночной" in text and "## Шаги прогона" in text and "fail (причина" in text
     assert cli.main(["show", run["id"]]) == 0 and run["id"] in capsys.readouterr().out
     html, name = report.render("ночной")
     assert run["id"] in html and "не пройден" in html and name.endswith(".html")

@@ -25,7 +25,7 @@ function render() {
           ${r.state === "running" && r.tab ? `<button class="small show" data-tab="${r.tab}">Показать</button>` : ""}</div>
         <div class="msg">${r.step ? `шаг ${r.step} · ` : ""}${esc(r.msg || "")} · ${ago(r.updated)} назад</div>
       </div>`).join("")
-    : '<p class="hint">Прогонов пока не было. Запускайте кейсы в панели.</p>';
+    : '<p class="hint">Запусков пока не было. Запускайте кейсы в панели.</p>';
   for (const el of document.querySelectorAll(".show")) {
     el.addEventListener("click", async () => {
       const t = await chrome.tabs.update(Number(el.dataset.tab), { active: true }).catch(() => null);

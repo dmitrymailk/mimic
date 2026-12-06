@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "mimic": {
+      "command": "bin/mimic",
+      "args": ["mcp"]
+    }
+  }
+}

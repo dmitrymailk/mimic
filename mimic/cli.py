@@ -3,8 +3,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import platform
-import shutil
 import signal
 import subprocess
 import sys
@@ -16,9 +14,6 @@ from typing import Any
 
 from mimic import __version__, batches, cases, config, engine, judge, report, runner
 from mimic.bridge import BridgeError, call, health
-
-LABEL = "dev.mimic.serve"
-
 
 def _panel_up(timeout: float = 2) -> bool:
     try:
@@ -37,66 +32,6 @@ def _wait_up(seconds: float) -> bool:
     return False
 
 
-def _plist_path() -> Path:
-    return Path.home() / "Library" / "LaunchAgents" / f"{LABEL}.plist"
-
-
-def _unit_path() -> Path:
-    return Path.home() / ".config" / "systemd" / "user" / "mimic.service"
-
-
-def _autostart_on() -> str:
-    exe = [sys.executable, "-m", "mimic", "serve"]
-    log = config.home() / "serve.log"
-    env_path = os.environ.get("PATH", "/usr/bin:/bin")
-    if platform.system() == "Darwin":
-        import plistlib
-
-        plist = {
-            "Label": LABEL, "ProgramArguments": exe, "WorkingDirectory": str(config.REPO),
-            "EnvironmentVariables": {"PATH": env_path, "PYTHONPATH": str(config.REPO),
-                                     "MIMIC_HOME": str(config.home())},
-            "RunAtLoad": True, "KeepAlive": {"SuccessfulExit": False}, "ThrottleInterval": 10,
-            "StandardOutPath": str(log), "StandardErrorPath": str(log),
-        }
-        path = _plist_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        uid = os.getuid()
-        subprocess.run(["launchctl", "bootout", f"gui/{uid}/{LABEL}"], capture_output=True)
-        path.write_bytes(plistlib.dumps(plist))
-        r = subprocess.run(["launchctl", "bootstrap", f"gui/{uid}", str(path)], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(f"launchctl bootstrap: {r.stderr.strip()}")
-        return f"LaunchAgent {path}"
-    if platform.system() == "Linux" and shutil.which("systemctl"):
-        unit = (f"[Unit]\nDescription=Mimic panel and bridge\n\n[Service]\nWorkingDirectory={config.REPO}\n"
-                f"Environment=PATH={env_path}\nEnvironment=PYTHONPATH={config.REPO}\n"
-                f"Environment=MIMIC_HOME={config.home()}\nExecStart={' '.join(exe)}\nRestart=on-failure\n\n"
-                f"[Install]\nWantedBy=default.target\n")
-        path = _unit_path()
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(unit)
-        subprocess.run(["systemctl", "--user", "daemon-reload"], check=False)
-        r = subprocess.run(["systemctl", "--user", "enable", "--now", "mimic.service"], capture_output=True, text=True)
-        if r.returncode != 0:
-            raise RuntimeError(f"systemctl: {r.stderr.strip()}")
-        return f"systemd {path}"
-    raise RuntimeError("автозапуск поддерживается на macOS (launchd) и Linux (systemd --user)")
-
-
-def _autostart_off() -> None:
-    if platform.system() == "Darwin":
-        subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
-        _plist_path().unlink(missing_ok=True)
-    elif platform.system() == "Linux" and shutil.which("systemctl"):
-        subprocess.run(["systemctl", "--user", "disable", "--now", "mimic.service"], capture_output=True)
-        _unit_path().unlink(missing_ok=True)
-
-
-def _autostart_state() -> bool:
-    return _plist_path().exists() if platform.system() == "Darwin" else _unit_path().exists()
-
-
 def cmd_serve(a: argparse.Namespace) -> int:
     from mimic.server import serve, supervise
 
@@ -110,12 +45,6 @@ def cmd_serve(a: argparse.Namespace) -> int:
 def cmd_up(a: argparse.Namespace) -> int:
     if _panel_up():
         print(f"Mimic уже запущен: {config.panel_url()}")
-    elif _autostart_state():
-        if platform.system() == "Darwin":
-            subprocess.run(["launchctl", "bootstrap", f"gui/{os.getuid()}", str(_plist_path())], capture_output=True)
-            subprocess.run(["launchctl", "kickstart", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
-        else:
-            subprocess.run(["systemctl", "--user", "start", "mimic.service"], capture_output=True)
     else:
         config.ensure_home()
         log = (config.home() / "serve.log").open("a")
@@ -132,20 +61,17 @@ def cmd_up(a: argparse.Namespace) -> int:
 
 
 def cmd_down(a: argparse.Namespace) -> int:
-    if _autostart_state() and platform.system() == "Darwin":
-        subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{LABEL}"], capture_output=True)
-        print("Остановлено (автозапуск включится снова при следующем входе в систему или `mimic up`).")
-    elif _autostart_state():
-        subprocess.run(["systemctl", "--user", "stop", "mimic.service"], capture_output=True)
-        print("Остановлено.")
     try:
         pid = int((config.home() / "serve.pid").read_text())
         os.kill(pid, signal.SIGTERM)
         print(f"Остановлен процесс {pid}.")
+        for _ in range(30):
+            if not _panel_up(0.5):
+                break
+            time.sleep(0.3)
     except (OSError, ValueError):
-        pass
+        print("Mimic не запущен.")
     if a.restart:
-        time.sleep(1)
         return cmd_up(argparse.Namespace(open=False))
     return 0
 
@@ -164,7 +90,6 @@ def _status() -> dict[str, Any]:
         "engine_error": eng["error"],
         "cases": len(cases.list_all()),
         "runs": len(runner.list_ids()),
-        "autostart": _autostart_state(),
         "home": str(config.home()),
         "extension_dir": str(config.EXTENSION_DIR),
     }
@@ -187,7 +112,6 @@ def cmd_status(a: argparse.Namespace) -> int:
     print(f"  {ok(c['path'])} claude       {c['version'] or 'не найден'}" + (f" ({c['path']})" if c["path"] else ""))
     print(f"  {ok(not s['engine_error'])} модель       {s['engine']}" + (f" — {s['engine_error']}" if s["engine_error"] else ""))
     print(f"  · кейсов {s['cases']}, прогонов {s['runs']}, данные {s['home']}")
-    print(f"  · автозапуск {'включён' if s['autostart'] else 'выключен'}")
     return 0 if s["panel"] and s["extension"] and not s["engine_error"] else 1
 
 
@@ -228,11 +152,12 @@ def cmd_doctor(a: argparse.Namespace) -> int:
 
 def cmd_setup(a: argparse.Namespace) -> int:
     config.ensure_home()
+    config.tools_dir().mkdir(exist_ok=True)
+    config.cases_dir().mkdir(exist_ok=True)
     config.bridge_token()
-    n = config.seed_examples()
     if not config.settings_path().exists():
         config.save_settings({})
-    print(f"Данные: {config.home()}; кейсы: {config.cases_dir()}" + (f" (добавлено примеров: {n})" if n else ""))
+    print(f"Проект: {config.root()} · кейсы {config.cases_dir()} · служебное {config.home()} (не в git)")
     return 0
 
 
@@ -339,6 +264,22 @@ def cmd_config(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_issues(a: argparse.Namespace) -> int:
+    found = runner.issues(limit=a.limit)
+    if not found:
+        print("Жалоб на инструменты Mimic нет.")
+        return 0
+    print(f"Где инструментам Mimic чего-то не хватило ({len(found)}). Разбор: mimic show <id>; "
+          f"чинить: extension/background.js, mimic/browser.py, mimic/mcp_server.py (см. AGENTS.md → «Цикл улучшения»).\n")
+    for r in found:
+        print(f"• {r['id']}  {r['title']}")
+        if r.get("mimic_issue"):
+            print(f"    агент: {r['mimic_issue']}")
+        if r.get("cause") == "mimic":
+            print(f"    судья: {r.get('verdict_reason')}")
+    return 1
+
+
 def cmd_cases(a: argparse.Namespace) -> int:
     for c in cases.list_all():
         mark = "!" if c.get("error") else "·"
@@ -380,15 +321,6 @@ def cmd_bridge(a: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_autostart(a: argparse.Namespace) -> int:
-    if a.state == "on":
-        print(f"Автозапуск включён: {_autostart_on()}")
-    else:
-        _autostart_off()
-        print("Автозапуск выключен.")
-    return 0
-
-
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="mimic", description="Mimic — ИИ проходит ваши UI-сценарии в настоящем браузере.")
     p.add_argument("--version", action="version", version=f"mimic {__version__}")
@@ -408,7 +340,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--json", action="store_true")
     s.set_defaults(fn=cmd_status)
     sub.add_parser("doctor", help="что поправить").set_defaults(fn=cmd_doctor)
-    sub.add_parser("setup", help="папка данных и примеры кейсов").set_defaults(fn=cmd_setup)
+    sub.add_parser("setup", help="подготовить .mimic/ и config.yaml в папке проекта").set_defaults(fn=cmd_setup)
     sub.add_parser("open", help="открыть панель").set_defaults(fn=cmd_open)
     s = sub.add_parser("run", help="прогнать кейсы здесь же (all — все)")
     s.add_argument("cases", nargs="*")
@@ -428,6 +360,9 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("-o", "--output")
     s.set_defaults(fn=cmd_report)
     sub.add_parser("config", help="где настройки и что сейчас выбрано").set_defaults(fn=cmd_config)
+    s = sub.add_parser("issues", help="прогоны, где инструментам Mimic чего-то не хватило — что доделать")
+    s.add_argument("--limit", type=int, default=200)
+    s.set_defaults(fn=cmd_issues)
     sub.add_parser("cases", help="список кейсов").set_defaults(fn=cmd_cases)
     s = sub.add_parser("runs", help="последние прогоны")
     s.add_argument("--case")
@@ -443,9 +378,6 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("action")
     s.add_argument("args", nargs="?")
     s.set_defaults(fn=cmd_bridge)
-    s = sub.add_parser("autostart", help="запуск при входе в систему")
-    s.add_argument("state", choices=["on", "off"])
-    s.set_defaults(fn=cmd_autostart)
     a = p.parse_args(argv)
     try:
         return a.fn(a) or 0

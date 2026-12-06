@@ -1,0 +1,9 @@
+title: Полигон — загрузка файла
+group: полигон
+url: https://the-internet.herokuapp.com/upload
+steps: |
+  Выбери файл files/notes.txt и нажми «Upload».
+expect: |
+  Страница пишет «File Uploaded!» и показывает имя notes.txt.
+files: [files/notes.txt]
+tags: [showcase]

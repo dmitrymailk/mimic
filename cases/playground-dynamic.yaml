@@ -1,0 +1,8 @@
+title: Полигон — дождаться подгрузки
+group: полигон
+url: https://the-internet.herokuapp.com/dynamic_loading/1
+steps: |
+  Нажми «Start» и дождись, пока загрузка закончится.
+expect: |
+  После загрузки на странице появилось «Hello World!».
+tags: [showcase]

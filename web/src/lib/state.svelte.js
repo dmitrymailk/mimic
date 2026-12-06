@@ -221,7 +221,7 @@ export async function stopBatch(id) {
 }
 
 export async function deleteBatches(ids) {
-	if (!ids.length || !confirm(`Удалить прогонов: ${ids.length}? Скриншоты и вердикты удалятся тоже.`)) return false;
+	if (!ids.length || !confirm(`Удалить запусков: ${ids.length}? Скриншоты и вердикты удалятся тоже.`)) return false;
 	let ok = 0;
 	for (const id of ids) {
 		try {
@@ -232,22 +232,22 @@ export async function deleteBatches(ids) {
 			toast(`${id}: ${e.message}`, "bad");
 		}
 	}
-	toast(`Удалено прогонов: ${ok}`, "ok");
+	toast(`Удалено запусков: ${ok}`, "ok");
 	await refresh();
 	await loadBatch();
 	return true;
 }
 
 export async function deleteRunRow(id) {
-	if (!confirm("Убрать кейс из прогона? Его скриншоты и вердикт удалятся.")) return;
+	if (!confirm("Убрать кейс из запуска? Его скриншоты и вердикт удалятся.")) return;
 	openRows.delete(id);
 	runDetails.delete(id);
-	await act(() => del(`/api/runs/${encodeURIComponent(id)}`), "Кейс убран из прогона");
+	await act(() => del(`/api/runs/${encodeURIComponent(id)}`), "Кейс убран из запуска");
 }
 
 export async function requestJudge(ids) {
 	if (!ids.length) return;
-	await act(() => post("/api/judge", { run_ids: ids }), ids.length > 1 ? `Судья оценит: ${ids.length}` : "Судья смотрит прогон");
+	await act(() => post("/api/judge", { run_ids: ids }), ids.length > 1 ? `Судья оценит: ${ids.length}` : "Судья смотрит запуск");
 	for (const id of ids) if (openRows.has(id)) loadRunDetail(id, true);
 }
 

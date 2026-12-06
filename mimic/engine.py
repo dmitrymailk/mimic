@@ -24,8 +24,9 @@ VERDICT_SCHEMA = {
         "verdict": {"type": "string", "enum": ["pass", "fail"]},
         "reason": {"type": "string"},
         "evidence_steps": {"type": "array", "items": {"type": "integer"}},
+        "cause": {"type": "string", "enum": ["ok", "app", "case", "mimic", "env"]},
     },
-    "required": ["verdict", "reason"],
+    "required": ["verdict", "reason", "cause"],
     "additionalProperties": False,
 }
 
@@ -166,10 +167,10 @@ def judge_cmd(engine: dict[str, Any], system_prompt: str, run_dir: Path) -> list
 
 
 def mcp_config(run_dir: Path, start_url: str, vision: bool, viewport: str, step_delay: float = 0,
-               background: bool = True) -> dict[str, Any]:
+               background: bool = True, device: str = "", self_tools: bool = True) -> dict[str, Any]:
     env = {
         "PYTHONPATH": str(config.REPO),
-        "MIMIC_HOME": str(config.home()),
+        "MIMIC_ROOT": str(config.root()),
         "MIMIC_CASES": str(config.cases_dir()),
         "MIMIC_BRIDGE_PORT": str(config.BRIDGE_PORT),
         "MIMIC_PORT": str(config.PANEL_PORT),
@@ -179,7 +180,10 @@ def mcp_config(run_dir: Path, start_url: str, vision: bool, viewport: str, step_
         "MIMIC_VISION": "1" if vision else "0",
         "MIMIC_BACKGROUND": "1" if background else "0",
         "MIMIC_STEP_DELAY": str(max(0.0, min(10.0, step_delay))),
+        "MIMIC_SELF_TOOLS": "1" if self_tools else "0",
     }
     if viewport:
         env["MIMIC_VIEWPORT"] = viewport
+    if device:
+        env["MIMIC_DEVICE"] = device
     return {"mcpServers": {"mimic": {"command": sys.executable, "args": ["-m", "mimic", "mcp"], "env": env}}}

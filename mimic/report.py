@@ -137,9 +137,9 @@ def build(run_ids: list[str], title: str) -> str:
 <div class="tile"><b style="color:var(--ok)">{passed}</b><span>судья: пройден</span></div>
 <div class="tile"><b style="color:var(--bad)">{failed}</b><span>судья: не пройден</span></div>
 <div class="tile"><b>{unjudged}</b><span>без вердикта</span></div></div>
-<table><thead><tr><th>Кейс</th><th>Итог</th><th>Причина</th><th>Время</th><th>ID прогона</th></tr></thead>
-<tbody>{''.join(rows) or '<tr><td colspan="5">Законченных прогонов нет</td></tr>'}</tbody></table>
-{never_html}<p class="sub">Клик по строке — шаги со скриншотами. ID прогона — для агента: <code>mimic show &lt;id&gt;</code>.</p>
+<table><thead><tr><th>Кейс</th><th>Итог</th><th>Причина</th><th>Время</th><th>ID запуска</th></tr></thead>
+<tbody>{''.join(rows) or '<tr><td colspan="5">Законченных запусков нет</td></tr>'}</tbody></table>
+{never_html}<p class="sub">Клик по строке — шаги со скриншотами. ID запуска — для агента: <code>mimic show &lt;id&gt;</code>.</p>
 </main><div id="lb"><img alt=""></div><script>{SCRIPT}</script></body></html>"""
 
 
@@ -149,11 +149,11 @@ def render(label: str | None = None, batch: str | None = None) -> tuple[str, str
 
         b = batches.load(batch)
         ids = [r for r in b["runs"] if (runner.summary(r) or {}).get("status") in runner.FINAL]
-        title = f"прогон «{b['label']}» · {b['created'][:16].replace('T', ' ')}"
+        title = f"запуск «{b['label']}» · {b['created'][:16].replace('T', ' ')}"
         tag = b["label"]
     else:
         ids = select(label)
-        title = f"метка «{label}»" if label else "последний прогон каждого кейса"
+        title = f"метка «{label}»" if label else "последний запуск каждого кейса"
         tag = label or "latest"
     name = f"mimic-report-{tag.replace(' ', '_').replace(':', '-').replace('/', '-')}.html"
     return build(ids, title), name

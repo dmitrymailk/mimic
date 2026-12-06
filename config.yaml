@@ -1,0 +1,23 @@
+# Настройки Mimic этого проекта (в git). Панель и прогоны перечитывают файл сами.
+# Личное, что не должно попасть в git (свой адрес API, модель), — в .mimic/config.local.yaml в том же формате:
+# его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
+
+model:
+  # Чем ИИ ведёт браузер и судит. Всё работает через Claude Code CLI (claude -p):
+  #   claude — ваш логин Claude Code, ключи не нужны
+  #   glm    — GLM Coding Plan (Z.ai), ключ ZAI_API_KEY
+  #   custom — любой Anthropic-совместимый API: base_url ниже, ключ CUSTOM_API_KEY
+  provider: "claude"
+  base_url: ""   # только для custom
+  agent: ""   # модель агента-тестировщика; пусто — по умолчанию провайдера
+  judge: ""   # модель судьи; пусто — та же, что у агента
+  effort: ""   # low | medium | high | xhigh | max; пусто — по умолчанию
+  vision: "auto"   # видит ли модель скриншоты: auto | on | off (off — судья смотрит текст страниц)
+
+runs:
+  parallel: 2   # сколько прогонов и судей одновременно
+  timeout_min: 15   # лимит на один кейс, минуты (у кейса можно свой: timeout_min)
+  auto_judge: false   # звать судью сразу после каждого прогона
+  viewport: ""   # размер страницы, например 1280x800; пусто — как окно браузера
+  keep_tab: false   # не закрывать вкладку после прогона
+  self_tools: true   # агент дописывает себе инструменты (run_js, save_tool → папка tools/)

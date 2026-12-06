@@ -78,6 +78,8 @@ def parse_output(stdout: str) -> dict[str, Any]:
         raise JudgeError(f"неполный вердикт: {out}")
     return {"verdict": out["verdict"], "reason": str(out["reason"]).strip(),
             "evidence_steps": [int(x) for x in out.get("evidence_steps") or [] if str(x).isdigit()],
+            "cause": out.get("cause") if out.get("cause") in ("ok", "app", "case", "mimic", "env") else
+            ("ok" if out["verdict"] == "pass" else "app"),
             "cost_usd": data.get("total_cost_usd")}
 
 

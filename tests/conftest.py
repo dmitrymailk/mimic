@@ -30,8 +30,11 @@ def png_b64(w: int = 64, h: int = 40) -> str:
 
 @pytest.fixture()
 def home(tmp_path, monkeypatch) -> Path:
-    root = tmp_path / "home"
-    monkeypatch.setenv("MIMIC_HOME", str(root))
+    project = tmp_path / "project"
+    project.mkdir()
+    root = project / ".mimic"
+    monkeypatch.setenv("MIMIC_ROOT", str(project))
+    monkeypatch.delenv("MIMIC_HOME", raising=False)
     monkeypatch.delenv("MIMIC_CASES", raising=False)
     monkeypatch.delenv("ZAI_API_KEY", raising=False)
     monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
@@ -115,11 +118,14 @@ def page_handler(state: dict[str, Any] | None = None) -> Callable[[str, dict[str
                                       "value": "", "inView": True}]}
             if "__mimic-outline" in expr:
                 return True
-            if "elementFromPoint(x, y)" in expr:
+            if "visualViewport" in expr:
                 return {"x": 10, "y": 20, "left": 5, "top": 15, "w": 10, "h": 10, "tag": "button", "type": "",
                         "editable": False, "label": "Добавить", "covered": None, "size": True}
             if "el.select()" in expr:
                 return True
+            if "const args =" in expr:
+                state["js"] = expr
+                return {"found": 3}
             return None
         raise ValueError(f"unknown action {action}")
 

@@ -15,6 +15,8 @@ from typing import Any, Callable
 from mimic import cases, config, engine, prompts
 from mimic.bridge import BridgeError, call, health
 
+CAUSE_RU = {"ok": "всё как ждали", "app": "баг приложения", "case": "неточный кейс", "mimic": "ограничение Mimic",
+            "env": "окружение (сеть, вход, капча)"}
 RUN_ID_RE = re.compile(r"^[0-9]{8}-[0-9]{6}-[a-z0-9._-]+-[0-9a-f]{4}$")
 FINAL = {"done", "error", "stopped", "timeout"}
 ACTIVE = {"queued", "starting", "running"}
@@ -71,7 +73,7 @@ def create(case: dict[str, Any], origin: str = "panel", label: str | None = None
     run = {"id": rid, "case_id": case["id"], "status": "queued", "created": now_iso(), "origin": origin,
            "label": (label or "").strip() or auto_label(origin), "batch": batch, "params": params or {},
            "url": cases.expand_url(case["url"]),
-           "case": {k: case.get(k) for k in ("title", "url", "steps", "expect", "files", "tags", "group", "timeout_min")}}
+           "case": {k: case.get(k) for k in ("title", "url", "steps", "expect", "files", "tags", "group", "device", "timeout_min")}}
     write_json(d / "run.json", run)
     return run
 
@@ -156,7 +158,8 @@ def summary(run_id: str) -> dict[str, Any] | None:
         "engine": run.get("engine"), "model": run.get("model"),
         "driver_status": result.get("status"), "driver_summary": result.get("summary"),
         "verdict": verdict.get("verdict"), "verdict_status": verdict.get("status"),
-        "verdict_reason": verdict.get("reason"),
+        "verdict_reason": verdict.get("reason"), "cause": verdict.get("cause"),
+        "mimic_issue": result.get("mimic_issue") or "",
         "steps": len(step_list), "last_step": last.get("caption"), "thumb": last.get("thumb"),
         "cost_usd": (run.get("stats") or {}).get("cost_usd"),
     }
@@ -309,7 +312,8 @@ def execute(run_id: str, echo: Callable[[str], None] | None = None) -> dict[str,
     mcp_path = d / "mcp.json"
     write_json(mcp_path, engine.mcp_config(d, run["url"], eng["driver_vision"], settings.get("viewport") or "",
                                            step_delay=float(params.get("step_delay") or 0),
-                                           background=not params.get("focus")))
+                                           background=not params.get("focus"), device=case.get("device") or "",
+                                           self_tools=bool(settings.get("self_tools", True))))
     cmd = engine.driver_cmd(eng, prompts.DRIVER_SYSTEM, mcp_path)
     timeout = int(case.get("timeout_min") or settings["timeout_min"]) * 60
     _notify(run_id, title, "running", "запуск агента")
@@ -318,7 +322,10 @@ def execute(run_id: str, echo: Callable[[str], None] | None = None) -> dict[str,
                                 stderr=log, text=True, encoding="utf-8", start_new_session=True)
     update(run_id, agent_pid=proc.pid)
     try:
-        proc.stdin.write(prompts.driver_prompt(case, run["url"], case.get("files") or []))
+        from mimic import toolbox
+
+        tools = toolbox.catalog_text() if settings.get("self_tools", True) else ""
+        proc.stdin.write(prompts.driver_prompt(case, run["url"], case.get("files") or [], tools))
         proc.stdin.close()
     except BrokenPipeError:
         pass
@@ -446,11 +453,12 @@ def describe(run_id: str) -> str:
            f"Статус: {run.get('status')}" + (f" — {run['error']}" if run.get("error") else ""),
            f"Начат: {run.get('started', '—')}, закончен: {run.get('finished', '—')}", "",
            "## Шаги кейса", case["steps"].strip(), "", "## Ожидаемый результат", (case.get("expect") or "—").strip(), "",
-           "## Итог агента", f"{drv.get('status')}: {drv.get('summary')}" if drv else "агент не подвёл итог", "",
+           "## Итог агента", f"{drv.get('status')}: {drv.get('summary')}" if drv else "агент не подвёл итог",
+           *( [f"ЖАЛОБА НА MIMIC: {drv['mimic_issue']}"] if drv.get("mimic_issue") else [] ), "",
            "## Судья"]
     if v.get("status") == "done":
-        out.append(f"{v['verdict']}: {v['reason']} (доказательства — шаги {', '.join(map(str, v.get('evidence_steps') or [])) or '—'};"
-                   f" модель {v.get('model')})")
+        out.append(f"{v['verdict']} (причина: {CAUSE_RU.get(v.get('cause'), v.get('cause'))}): {v['reason']} "
+                   f"(доказательства — шаги {', '.join(map(str, v.get('evidence_steps') or [])) or '—'}; модель {v.get('model')})")
     else:
         out.append(v.get("error") or v.get("status") or "не оценивался")
     out += ["", "## Шаги прогона"]
@@ -476,3 +484,11 @@ def describe(run_id: str) -> str:
                 out.append(f"- конец: ходов {e.get('turns')}" + (f", ошибка: {e['error']}" if e.get("error") else ""))
     out += ["", f"Файлы прогона: {d} (steps.jsonl, transcript.jsonl, agent.log, judge_prompt.md, judge.log)"]
     return "\n".join(out)
+
+
+def issues(limit: int = 200) -> list[dict[str, Any]]:
+    out = []
+    for s in list_runs(limit=limit):
+        if s.get("mimic_issue") or s.get("cause") == "mimic":
+            out.append(s)
+    return out

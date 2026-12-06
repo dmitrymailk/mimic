@@ -38,10 +38,15 @@ const byRef = (ref) => {
 
 SNAPSHOT_JS = DEEP + r"""
 const [maxText, maxEls] = ARGS;
-const SEL = 'a[href],button,input,textarea,select,summary,[role=button],[role=link],[role=tab],[role=menuitem],' +
+const SEL = 'a[href],button,input,textarea,select,summary,label,[role=button],[role=link],[role=tab],[role=menuitem],' +
   '[role=menuitemcheckbox],[role=menuitemradio],[role=checkbox],[role=radio],[role=switch],[role=option],' +
   '[role=combobox],[role=textbox],[role=searchbox],[role=slider],[contenteditable=""],[contenteditable=true],' +
-  '[onclick],[tabindex]:not([tabindex="-1"])';
+  '[onclick],[tabindex]:not([tabindex="-1"]),[aria-haspopup],[aria-controls]';
+const pointerish = (e) => {
+  if (e.closest(SEL) || e.children.length > 3) return false;
+  const p = e.parentElement;
+  return getComputedStyle(e).cursor === 'pointer' && !(p && getComputedStyle(p).cursor === 'pointer');
+};
 const shown = (e) => {
   const r = e.getBoundingClientRect();
   if (r.width < 1 || r.height < 1) return false;
@@ -61,13 +66,19 @@ const name = (e) => {
 };
 window.__mimicSeq = window.__mimicSeq || 0;
 const seen = new Set(), out = [];
-for (const root of deepRoots()) for (const e of root.querySelectorAll(SEL)) {
+const candidates = [];
+for (const root of deepRoots()) {
+  for (const e of root.querySelectorAll(SEL)) candidates.push(e);
+  for (const e of root.querySelectorAll('div,span,li,img,svg,i')) if (pointerish(e)) candidates.push(e);
+}
+for (const e of candidates) {
   if (seen.has(e)) continue;
   seen.add(e);
   const tag = e.tagName.toLowerCase(), type = (e.getAttribute('type') || '').toLowerCase();
   if (tag === 'input' && type === 'hidden') continue;
   const isFile = tag === 'input' && type === 'file';
   if (!isFile && !shown(e)) continue;
+  if (tag === 'label' && !name(e)) continue;
   if (e.closest('#__mimic-outline')) continue;
   let ref = e.getAttribute('data-mimic-ref');
   if (!ref) { ref = String(++window.__mimicSeq); e.setAttribute('data-mimic-ref', ref); }
@@ -90,7 +101,8 @@ for (const root of deepRoots()) for (const e of root.querySelectorAll(SEL)) {
 out.sort((a, b) => (b.inView - a.inView));
 const text = document.body ? document.body.innerText : '';
 return { url: location.href, title: document.title, text: text.length > maxText ? text.slice(0, maxText) + '\n…(текст обрезан)' : text,
-  textLength: text.length, scrollY: Math.round(scrollY), scrollMax: Math.round(document.documentElement.scrollHeight - innerHeight),
+  textLength: text.length, scrollY: Math.round(scrollY),
+  scrollMax: Math.round(((document.scrollingElement || document.documentElement || {}).scrollHeight || 0) - innerHeight),
   elements: out.slice(0, maxEls), more: Math.max(0, out.length - maxEls) };
 """
 
@@ -100,12 +112,14 @@ const el = byRef(ref);
 if (!el) return null;
 el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 const r = el.getBoundingClientRect();
-const x = r.x + r.width / 2, y = r.y + r.height / 2;
+const lx = r.x + r.width / 2, ly = r.y + r.height / 2;
+const vv = window.visualViewport;
+const x = vv ? (lx - vv.offsetLeft) * vv.scale : lx, y = vv ? (ly - vv.offsetTop) * vv.scale : ly;
 const root = el.getRootNode();
-const hit = (root.elementFromPoint ? root : document).elementFromPoint(x, y);
+const hit = (root.elementFromPoint ? root : document).elementFromPoint(lx, ly);
 const covered = hit && !el.contains(hit) && !hit.contains(el)
   ? String(hit.getAttribute('aria-label') || hit.innerText || hit.tagName).replace(/\s+/g, ' ').trim().slice(0, 60) : null;
-return { x, y, left: r.left, top: r.top, w: r.width, h: r.height, tag: el.tagName.toLowerCase(),
+return { x, y, lx, ly, left: r.left, top: r.top, w: r.width, h: r.height, tag: el.tagName.toLowerCase(),
   type: (el.getAttribute('type') || '').toLowerCase(), editable: !!el.isContentEditable,
   label: String(el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.tagName)
     .replace(/\s+/g, ' ').trim().slice(0, 60), covered, size: r.width >= 1 && r.height >= 1 };
@@ -217,7 +231,18 @@ const [needle] = ARGS;
 return (document.body ? document.body.innerText : '').toLowerCase().includes(String(needle).toLowerCase());
 """
 
+CALIBRATE_JS = r"""
+window.__mimicCal = null;
+addEventListener('mousemove', (e) => { window.__mimicCal = [e.clientX, e.clientY]; }, { capture: true, once: true });
+return location.origin;
+"""
+
 EDIT_COMMANDS = {"a": "selectAll", "c": "copy", "v": "paste", "x": "cut", "z": "undo"}
+
+
+IPHONE = {"width": 390, "height": 844,
+          "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_5 like Mac OS X) AppleWebKit/605.1.15 "
+                "(KHTML, like Gecko) Version/18.5 Mobile/15E148 Safari/604.1"}
 
 
 def parse_viewport(spec: str | None) -> tuple[int, int] | None:
@@ -226,16 +251,28 @@ def parse_viewport(spec: str | None) -> tuple[int, int] | None:
 
 
 class Tab:
-    def __init__(self, tab_id: int) -> None:
+    def __init__(self, tab_id: int, device: str = "") -> None:
         self.id = int(tab_id)
+        self.device = device
+        self.scale = (1.0, 1.0)
+        self.scale_origin: str | None = None
 
     @classmethod
-    def open(cls, url: str, *, background: bool = True, viewport: str | None = None) -> "Tab":
+    def open(cls, url: str, *, background: bool = True, viewport: str | None = None, device: str = "") -> "Tab":
         r = call("open", url="about:blank", background=background, group=GROUP if background else None, timeout=40)
-        tab = cls(r["id"])
+        tab = cls(r["id"], device)
         call("noThrottle", tabId=tab.id, timeout=30)
         size = parse_viewport(viewport)
-        if size:
+        if device == "mobile":
+            d = IPHONE
+            for method, params in (
+                ("Emulation.setDeviceMetricsOverride", {"width": d["width"], "height": d["height"], "deviceScaleFactor": 0,
+                                                        "mobile": True, "screenWidth": d["width"], "screenHeight": d["height"]}),
+                ("Emulation.setTouchEmulationEnabled", {"enabled": True, "maxTouchPoints": 5}),
+                ("Emulation.setUserAgentOverride", {"userAgent": d["ua"], "platform": "iPhone"}),
+            ):
+                call("cdp", tabId=tab.id, method=method, params=params, timeout=15)
+        elif size:
             w, h = size
             call("cdp", tabId=tab.id, method="Emulation.setDeviceMetricsOverride",
                  params={"width": w, "height": h, "deviceScaleFactor": 0, "mobile": False,
@@ -281,15 +318,65 @@ class Tab:
         except BridgeError:
             pass
 
-    def click(self, ref: int) -> dict[str, Any]:
+    def calibrate(self) -> tuple[float, float]:
+        try:
+            origin = self.ev("return location.origin", timeout=10)
+        except BridgeError:
+            return self.scale
+        if origin == self.scale_origin:
+            return self.scale
+        try:
+            self.ev(CALIBRATE_JS, timeout=10)
+            probe = 40.0
+            call("cdp", tabId=self.id, method="Input.dispatchMouseEvent",
+                 params={"type": "mouseMoved", "x": probe, "y": probe}, timeout=8)
+            got = None
+            for _ in range(20):
+                got = self.ev("return window.__mimicCal", timeout=5)
+                if got:
+                    break
+                time.sleep(0.1)
+        except BridgeError:
+            got = None
+        if got and got[0] > 0 and got[1] > 0:
+            fx, fy = got[0] / probe, got[1] / probe
+            self.scale = (1.0 if abs(fx - 1) < 0.03 else fx, 1.0 if abs(fy - 1) < 0.03 else fy)
+        self.scale_origin = origin
+        return self.scale
+
+    def point(self, x: float, y: float) -> tuple[float, float]:
+        fx, fy = self.calibrate()
+        return x / fx, y / fy
+
+    def steady(self, ref: int, tries: int = 4) -> dict[str, Any]:
         loc = self.locate(ref)
+        for _ in range(tries):
+            time.sleep(0.15)
+            again = self.locate(ref)
+            if abs(again["x"] - loc["x"]) < 2 and abs(again["y"] - loc["y"]) < 2:
+                return again
+            self.settle(quiet_ms=250, max_ms=2500)
+            loc = self.locate(ref)
+        return loc
+
+    def click(self, ref: int) -> dict[str, Any]:
+        loc = self.steady(ref)
         if not loc.get("size"):
             raise ActionError(f"элемент [{ref}] невидим (нулевой размер), по нему нельзя кликнуть")
         self.outline(ref)
         if STEP_DELAY:
             time.sleep(STEP_DELAY)
-        call("click", tabId=self.id, x=loc["x"], y=loc["y"], timeout=30)
+        x, y = self.point(loc["x"], loc["y"])
+        if self.device == "mobile":
+            self.tap(x, y)
+        else:
+            call("click", tabId=self.id, x=x, y=y, timeout=30)
         return loc
+
+    def tap(self, x: float, y: float) -> None:
+        point = {"x": x, "y": y, "radiusX": 4, "radiusY": 4, "force": 1, "id": 1}
+        call("cdp", tabId=self.id, method="Input.dispatchTouchEvent", params={"type": "touchStart", "touchPoints": [point]}, timeout=15)
+        call("cdp", tabId=self.id, method="Input.dispatchTouchEvent", params={"type": "touchEnd", "touchPoints": []}, timeout=15)
 
     def type(self, ref: int, text: str, *, clear: bool = True, submit: bool = False) -> dict[str, Any]:
         loc = self.click(ref)
@@ -334,6 +421,12 @@ class Tab:
         call("chooseFiles", tabId=self.id, arm=True, timeout=15)
         self.click(ref)
         call("chooseFiles", tabId=self.id, files=files, timeout=20)
+
+    def run_js(self, code: str, args: dict[str, Any] | None = None, timeout: float = 30) -> Any:
+        from mimic import toolbox
+
+        self.ensure_no_dialog()
+        return call("eval", tabId=self.id, expression=toolbox.wrap(code, args or {}), timeout=timeout)
 
     def answer_dialog(self, accept: bool, text: str = "") -> dict[str, Any]:
         d = self.dialog()

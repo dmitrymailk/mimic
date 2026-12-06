@@ -1,4 +1,5 @@
 title: Прикрепить файл
+group: демо
 url: "{panel}/demo/todo.html"
 steps: |
   Прикрепи к списку файл files/notes.txt через «Прикрепить файл».

@@ -1,0 +1,14 @@
+{
+ "name": "expand_wiki_section",
+ "description": "Раскрыть свёрнутый раздел статьи Википедии (мобильная версия) по названию заголовка, если обычный click не срабатывает. Ищет .mf-collapsible-heading с заданным текстом и кликает по его кнопке через JS. Возвращает состояние раздела.",
+ "params": {
+  "title": "название раздела, например «История»"
+ },
+ "code": "const title = (args && args.title) || '';\nconst heads = [...document.querySelectorAll('.mf-collapsible-heading')];\nconst h = heads.find(el => (el.textContent||'').trim().startsWith(title));\nif (!h) return {ok:false, reason:'not found', available: heads.map(x=>(x.textContent||'').trim().slice(0,30))};\nconst btn = h.querySelector('button');\nbtn.click();\nawait new Promise(r=>setTimeout(r,600));\nconst content = h.nextElementSibling;\nreturn {ok:true, expanded: btn.getAttribute('aria-expanded'), visible: visible(content), start:(content.textContent||'').trim().slice(0,120)};",
+ "version": 1,
+ "created": "2026-12-07T02:26:04",
+ "updated": "2026-12-07T02:26:04",
+ "author_run": "20261207-022103-wiki-mobile-3052",
+ "uses": 3,
+ "fails": 0
+}

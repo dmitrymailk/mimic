@@ -1,33 +1,21 @@
-import plistlib
-import subprocess
-
 from mimic import cli, config
 
 
-def test_autostart_plist_on_macos(home, monkeypatch, tmp_path):
-    calls = []
-    monkeypatch.setattr(cli.platform, "system", lambda: "Darwin")
-    monkeypatch.setattr(cli.Path, "home", classmethod(lambda cls: tmp_path))
-    monkeypatch.setattr(cli.subprocess, "run", lambda cmd, **kw: calls.append(cmd) or subprocess.CompletedProcess(cmd, 0, "", ""))
-    where = cli._autostart_on()
-    plist = plistlib.loads((tmp_path / "Library" / "LaunchAgents" / f"{cli.LABEL}.plist").read_bytes())
-    assert where.startswith("LaunchAgent")
-    assert plist["ProgramArguments"][1:] == ["-m", "mimic", "serve"]
-    assert plist["EnvironmentVariables"]["MIMIC_HOME"] == str(config.home())
-    assert plist["KeepAlive"] == {"SuccessfulExit": False} and plist["RunAtLoad"] is True
-    assert any(c[:2] == ["launchctl", "bootstrap"] for c in calls)
-    assert cli._autostart_state()
-    cli._autostart_off()
-    assert not cli._autostart_state()
-
-
-def test_status_json_and_cases(home, capsys):
-    config.seed_examples()
+def test_status_json_and_cases(home, capsys, monkeypatch):
+    monkeypatch.setenv("MIMIC_CASES", str(config.REPO / "cases"))
     assert cli.main(["cases"]) == 0
     out = capsys.readouterr().out
     assert "demo-add-task" in out
     cli.main(["status", "--json"])
-    assert '"cases": 5' in capsys.readouterr().out
+    n = len(list((config.REPO / "cases").glob("*.yaml")))
+    assert f'"cases": {n}' in capsys.readouterr().out
+
+
+def test_setup_is_project_local(home, capsys):
+    assert cli.main(["setup"]) == 0
+    root = config.root()
+    assert (root / "config.yaml").exists() and (root / ".mimic" / "bridge.token").exists()
+    assert (root / "cases").is_dir() and (root / "tools").is_dir()
 
 
 def test_config_yaml_roundtrip_and_migration(home):
@@ -43,3 +31,13 @@ def test_config_yaml_roundtrip_and_migration(home):
     config.settings_path().write_text(text)
     s = config.load_settings()
     assert s["max_parallel"] == 2 and s["auto_judge"] is True and s["timeout_min"] == 7
+
+
+def test_local_overlay_never_written_to_shared_config(home):
+    config.local_settings_path().parent.mkdir(parents=True, exist_ok=True)
+    config.local_settings_path().write_text('model:\n  provider: "custom"\n  base_url: "https://internal.example/anthropic"\n')
+    assert config.load_settings()["custom_base_url"] == "https://internal.example/anthropic"
+    config.save_settings({"timeout_min": 9})
+    shared = config.settings_path().read_text()
+    assert "internal.example" not in shared and 'provider: "claude"' in shared and "timeout_min: 9" in shared
+    assert config.load_settings()["provider"] == "custom"

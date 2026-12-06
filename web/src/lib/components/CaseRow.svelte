@@ -34,7 +34,7 @@
 			</span>
 			<span class="flex shrink-0 items-center gap-1">
 				<CopyBtn text={c.steps} label="⧉" />
-				<button onclick={() => startRun([c.id])} disabled={!!c.error} title="прогнать один этот кейс"
+				<button onclick={() => startRun([c.id])} disabled={!!c.error} title="запустить один этот кейс"
 					class="rounded-md border border-indigo-300 bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 disabled:opacity-40 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">▶</button>
 			</span>
 		</span>
@@ -49,7 +49,7 @@
 			· <span class="font-medium text-indigo-600 dark:text-indigo-400">{open ? "▾ свернуть" : "▸ подробнее"}</span>
 			{#if c.error}<Pill text="ошибка в YAML" kind="bad" title={c.error} />{/if}
 			{#if last && ACTIVE.has(last.status)}<Pill text={STATUS_RU[last.status]} kind="run" />{/if}
-			{#if judge}<span title="последний вердикт судьи{app.slice ? ` по метке ${app.slice}` : ''}, {clock(judge.created)}{judge.count > 1 ? ` (оценено прогонов: ${judge.count})` : ''}{judge.verdict_reason ? ' — ' + judge.verdict_reason : ''}"><Pill text={`судья ${judge.verdict === "pass" ? "✓" : "✗"} ${clock(judge.created).slice(0, 5)}${judge.count > 1 ? " ×" + judge.count : ""}`} kind={judge.verdict === "pass" ? "ok" : "bad"} /></span>
+			{#if judge}<span title="последний вердикт судьи{app.slice ? ` по метке ${app.slice}` : ''}, {clock(judge.created)}{judge.count > 1 ? ` (оценено запусков: ${judge.count})` : ''}{judge.verdict_reason ? ' — ' + judge.verdict_reason : ''}"><Pill text={`судья ${judge.verdict === "pass" ? "✓" : "✗"} ${clock(judge.created).slice(0, 5)}${judge.count > 1 ? " ×" + judge.count : ""}`} kind={judge.verdict === "pass" ? "ok" : "bad"} /></span>
 			{:else if last && last.driver_status}<Pill text={AGENT_RU[last.driver_status] || last.driver_status} kind="muted" />{/if}
 		</span>
 	</span>
@@ -65,7 +65,7 @@
 			</div>
 		</div>
 		{#if history.length}
-			<div class="mt-2 font-semibold uppercase tracking-wide text-slate-400">прогоны кейса</div>
+			<div class="mt-2 font-semibold uppercase tracking-wide text-slate-400">запуски кейса</div>
 			<div class="mt-1 space-y-0.5">
 				{#each history as r (r.id)}
 					<button onclick={() => goRun(r)} class="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-white dark:hover:bg-slate-900">

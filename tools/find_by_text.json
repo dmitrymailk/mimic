@@ -1,0 +1,14 @@
+{
+ "name": "find_by_text",
+ "description": "Найти видимые элементы по тексту или подписи и дать им номера [ref] — когда нужного элемента нет в snapshot (кнопка-надпись, пункт меню, иконка с подписью). Потом click(ref).",
+ "params": {
+  "text": "текст на элементе или его aria-label/title"
+ },
+ "code": "const want = String(args.text || '').trim().toLowerCase();\nconst own = (e) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join(' ');\nconst hits = deepAll('body *').filter((e) => !/^(SCRIPT|STYLE|NOSCRIPT|TEMPLATE)$/.test(e.tagName) && visible(e)\n  && (own(e) + ' ' + (e.getAttribute('aria-label') || '') + ' ' + (e.getAttribute('title') || '')).toLowerCase().includes(want));\nconst leaves = hits.filter((e) => !hits.some((o) => o !== e && e.contains(o)));\nreturn leaves.slice(0, 15).map((e) => ({ ref: markRef(e), tag: e.tagName.toLowerCase(), text: textOf(e).slice(0, 80),\n  clickable: getComputedStyle(e).cursor === 'pointer' || !!e.closest('a,button,label,[role]') }));",
+ "version": 1,
+ "created": "2026-12-07T00:00:00",
+ "updated": "2026-12-07T00:00:00",
+ "author_run": null,
+ "uses": 0,
+ "fails": 0
+}

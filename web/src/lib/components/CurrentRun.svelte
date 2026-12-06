@@ -23,7 +23,7 @@
 		["стоимость", b.cost_usd == null ? "—" : "$" + fmt(b.cost_usd, 3), "", b.cost_usd == null ? "подписка или нет данных" : ""],
 	] : []);
 	const pct = $derived(b && b.total ? Math.round((100 * b.done) / b.total) : 0);
-	const progress = $derived(!b ? "Прогона ещё не было. Выберите кейсы слева и нажмите «Запустить»."
+	const progress = $derived(!b ? "Запуска ещё не было. Выберите кейсы слева и нажмите «Запустить»."
 		: b.running ? `${b.done}/${b.total}${b.current ? ` · сейчас ${b.current.title}${b.current.steps ? ` · шаг ${b.current.steps}` : ""}` : ""}`
 			: `готово за ${fmtTime(b.wall_sec)}${b.errors ? ` · ошибок ${b.errors}` : ""}`);
 	const byGroup = $derived.by(() => {
@@ -36,18 +36,18 @@
 		return Object.entries(g).map(([t, r]) => [t, { ...r, score: r.cases ? r.passed / r.cases : null }]).sort((a, z) => (a[1].score ?? 1) - (z[1].score ?? 1));
 	});
 	const p = $derived(b?.params || {});
-	const meta = $derived(b ? [b.engine, p.parallel ? `параллельно ${p.parallel}` : "", p.auto_judge ? "судья после прогона" : "",
+	const meta = $derived(b ? [b.engine, p.parallel ? `параллельно ${p.parallel}` : "", p.auto_judge ? "судья после запуска" : "",
 		p.viewport ? `страница ${p.viewport}` : "", p.step_delay ? `пауза ${p.step_delay} с` : "", b.origin === "cli" ? "из терминала" : ""].filter(Boolean).join(" · ") : "");
 </script>
 
 <section class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
 	<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-		<h2 class="text-sm font-semibold">{b ? `${fresh || !app.batchId ? "Прогон" : "Отчёт"} ${b.label}` : "Текущий прогон"}</h2>
+		<h2 class="text-sm font-semibold">{b ? `${fresh || !app.batchId ? "Запуск" : "Отчёт"} ${b.label}` : "Текущий запуск"}</h2>
 		{#if b}
 			<div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
 				{#if b.running}<Pill text="идёт" kind="run" />{:else}<Pill text={app.batchId && !fresh ? "архив" : "завершён"} kind={app.batchId && !fresh ? "info" : "ok"} />{/if}
 				<span>{clock(b.created)} · {meta}</span>
-				<a href={reportUrl({ batch: b.id })} target="_blank" rel="noopener" class="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700" title="этот прогон одной HTML-страницей со скриншотами">👁 HTML-сводка</a>
+				<a href={reportUrl({ batch: b.id })} target="_blank" rel="noopener" class="rounded-lg bg-indigo-600 px-3 py-1 text-xs font-semibold text-white shadow-sm hover:bg-indigo-700" title="этот запуск одной HTML-страницей со скриншотами">👁 HTML-сводка</a>
 				{#if b.running}<button onclick={() => stopBatch(b.id)} class="rounded-lg border border-rose-300 px-2.5 py-1 font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-800">Остановить</button>{/if}
 			</div>
 		{/if}

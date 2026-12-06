@@ -1,0 +1,8 @@
+title: GitHub — найти репозиторий и его звёзды
+group: github
+url: https://github.com/
+steps: |
+  Через поиск GitHub найди репозиторий sveltejs/svelte и открой его.
+expect: |
+  Открыта страница репозитория sveltejs/svelte, видно число звёзд (больше 70 тысяч).
+tags: [showcase]

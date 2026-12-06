@@ -9,7 +9,7 @@ import yaml
 from mimic import config
 
 ID_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
-FIELDS = ("title", "url", "steps", "expect", "files", "tags", "group", "timeout_min")
+FIELDS = ("title", "url", "steps", "expect", "files", "tags", "group", "device", "timeout_min")
 
 _TRANSLIT = dict(zip(
     "абвгдеёжзийклмнопрстуфхцчшщъыьэюя",
@@ -62,6 +62,11 @@ def normalize(raw: dict[str, Any]) -> dict[str, Any]:
         if isinstance(val, str):
             val = [v.strip() for v in val.split(",")]
         out[key] = [str(v).strip() for v in val if str(v).strip()]
+    out["device"] = str(raw.get("device") or "").strip().lower()
+    if out["device"] not in ("", "desktop", "mobile"):
+        raise CaseError("device: mobile или desktop")
+    if out["device"] == "desktop":
+        out["device"] = ""
     if raw.get("timeout_min") not in (None, ""):
         try:
             out["timeout_min"] = max(1, min(180, int(raw["timeout_min"])))

@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import shutil
 import threading
 from pathlib import Path
 from typing import Any
@@ -51,6 +50,7 @@ DEFAULT_SETTINGS: dict[str, Any] = {
     "timeout_min": 15,
     "viewport": "",
     "keep_tab": False,
+    "self_tools": True,
 }
 
 SECRET_KEYS = ("ZAI_API_KEY", "CUSTOM_API_KEY")
@@ -58,13 +58,21 @@ SECRET_KEYS = ("ZAI_API_KEY", "CUSTOM_API_KEY")
 _lock = threading.Lock()
 
 
+def root() -> Path:
+    return Path(os.environ.get("MIMIC_ROOT") or REPO).expanduser()
+
+
 def home() -> Path:
-    return Path(os.environ.get("MIMIC_HOME") or Path.home() / ".mimic").expanduser()
+    return root() / ".mimic"
 
 
 def cases_dir() -> Path:
     raw = os.environ.get("MIMIC_CASES")
-    return Path(raw).expanduser() if raw else home() / "cases"
+    return Path(raw).expanduser() if raw else root() / "cases"
+
+
+def tools_dir() -> Path:
+    return root() / "tools"
 
 
 def runs_dir() -> Path:
@@ -72,7 +80,11 @@ def runs_dir() -> Path:
 
 
 def settings_path() -> Path:
-    return home() / "config.yaml"
+    return root() / "config.yaml"
+
+
+def local_settings_path() -> Path:
+    return home() / "config.local.yaml"
 
 
 def legacy_settings_path() -> Path:
@@ -110,10 +122,12 @@ YAML_MAP = {
     "auto_judge": ("runs", "auto_judge"),
     "viewport": ("runs", "viewport"),
     "keep_tab": ("runs", "keep_tab"),
+    "self_tools": ("runs", "self_tools"),
 }
 
-CONFIG_TEMPLATE = """# Настройки Mimic. Панель и прогоны перечитывают файл сами — перезапуск не нужен.
-# Ключи API сюда не пишутся: они в secrets.env рядом (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
+CONFIG_TEMPLATE = """# Настройки Mimic этого проекта (в git). Панель и прогоны перечитывают файл сами.
+# Личное, что не должно попасть в git (свой адрес API, модель), — в .mimic/config.local.yaml в том же формате:
+# его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
 
 model:
   # Чем ИИ ведёт браузер и судит. Всё работает через Claude Code CLI (claude -p):
@@ -133,6 +147,7 @@ runs:
   auto_judge: {auto_judge}   # звать судью сразу после каждого прогона
   viewport: {viewport}   # размер страницы, например 1280x800; пусто — как окно браузера
   keep_tab: {keep_tab}   # не закрывать вкладку после прогона
+  self_tools: {self_tools}   # агент дописывает себе инструменты (run_js, save_tool → папка tools/)
 """
 
 
@@ -146,18 +161,10 @@ def _yaml_value(v: Any) -> str:
     return _json.dumps(str(v or ""), ensure_ascii=False)
 
 
-def _read_raw() -> dict[str, Any]:
+def _flat(path: Path) -> dict[str, Any]:
     import yaml
 
-    try:
-        data = yaml.safe_load(settings_path().read_text(encoding="utf-8")) or {}
-    except FileNotFoundError:
-        try:
-            return json.loads(legacy_settings_path().read_text())
-        except (OSError, ValueError):
-            return {}
-    except (OSError, yaml.YAMLError):
-        return {}
+    data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     flat: dict[str, Any] = {}
     for key, (section, name) in YAML_MAP.items():
         sec = data.get(section) if isinstance(data, dict) else None
@@ -166,15 +173,32 @@ def _read_raw() -> dict[str, Any]:
     return flat
 
 
+def _read_raw() -> dict[str, Any]:
+    import yaml
+
+    out: dict[str, Any] = {}
+    try:
+        out.update(json.loads(legacy_settings_path().read_text()))
+    except (OSError, ValueError):
+        pass
+    for path in (settings_path(), local_settings_path()):
+        try:
+            out.update(_flat(path))
+        except (OSError, yaml.YAMLError):
+            pass
+    return out
+
+
 def config_error() -> str | None:
     import yaml
 
-    try:
-        yaml.safe_load(settings_path().read_text(encoding="utf-8"))
-    except FileNotFoundError:
-        return None
-    except yaml.YAMLError as e:
-        return f"{settings_path()}: не YAML ({e})"
+    for path in (settings_path(), local_settings_path()):
+        try:
+            yaml.safe_load(path.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            continue
+        except yaml.YAMLError as e:
+            return f"{path}: не YAML ({e})"
     return None
 
 
@@ -184,7 +208,7 @@ def load_settings() -> dict[str, Any]:
     out.update({k: v for k, v in data.items() if k in DEFAULT_SETTINGS})
     for k in ("model", "judge_model", "effort", "custom_base_url", "viewport"):
         out[k] = str(out[k] or "").strip()
-    for k in ("auto_judge", "keep_tab"):
+    for k in ("auto_judge", "keep_tab", "self_tools"):
         out[k] = bool(out[k])
     if out["provider"] not in PROVIDERS:
         out["provider"] = DEFAULT_SETTINGS["provider"]
@@ -201,9 +225,24 @@ def load_settings() -> dict[str, Any]:
     return out
 
 
+def _shared_settings() -> dict[str, Any]:
+    import yaml
+
+    out = dict(DEFAULT_SETTINGS)
+    try:
+        out.update({k: v for k, v in json.loads(legacy_settings_path().read_text()).items() if k in DEFAULT_SETTINGS})
+    except (OSError, ValueError):
+        pass
+    try:
+        out.update(_flat(settings_path()))
+    except (OSError, yaml.YAMLError):
+        pass
+    return out
+
+
 def save_settings(changes: dict[str, Any]) -> dict[str, Any]:
     with _lock:
-        cur = load_settings()
+        cur = _shared_settings()
         cur.update({k: v for k, v in changes.items() if k in DEFAULT_SETTINGS})
         ensure_home()
         text = CONFIG_TEMPLATE.format(**{k: _yaml_value(v) for k, v in cur.items()})
@@ -270,19 +309,3 @@ def bridge_token() -> str:
     with os.fdopen(fd, "w") as f:
         f.write(tok)
     return tok
-
-
-def seed_examples() -> int:
-    target = cases_dir()
-    target.mkdir(parents=True, exist_ok=True)
-    if any(target.glob("*.yaml")):
-        return 0
-    n = 0
-    for src in sorted((EXAMPLES / "cases").glob("*")):
-        dst = target / src.name
-        if src.is_dir():
-            shutil.copytree(src, dst, dirs_exist_ok=True)
-        else:
-            shutil.copy2(src, dst)
-            n += src.suffix == ".yaml"
-    return n

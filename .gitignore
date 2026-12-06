@@ -4,3 +4,6 @@ __pycache__/
 .pytest_cache/
 web/node_modules/
 .DS_Store
+.mimic/
+.claude/*
+!.claude/skills/

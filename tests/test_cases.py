@@ -50,10 +50,16 @@ def test_panel_placeholder_and_ids(home):
     assert cases.new_id("Добавить задачу") == "dobavit-zadachu-2"
 
 
-def test_examples_are_valid(home):
-    assert config.seed_examples() == 5
+def test_repo_cases_are_valid(home, monkeypatch):
+    monkeypatch.setenv("MIMIC_CASES", str(config.REPO / "cases"))
     listed = cases.list_all()
-    assert len(listed) == 5
+    assert len(listed) == len(list((config.REPO / "cases").glob("*.yaml")))
     assert all("error" not in c for c in listed)
     assert all(not c["missing_files"] for c in listed)
-    assert config.seed_examples() == 0
+
+
+def test_device_field(home):
+    c = cases.save("m", {"title": "t", "url": "https://a", "steps": "s", "device": "Mobile"})
+    assert c["device"] == "mobile"
+    with pytest.raises(cases.CaseError):
+        cases.save("m", {"title": "t", "url": "https://a", "steps": "s", "device": "tablet"})

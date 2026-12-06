@@ -15,6 +15,7 @@ from pydantic import Field
 from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
+from mimic import toolbox
 from mimic.bridge import BridgeError, call
 from mimic.browser import ActionError, Tab, describe, save_shot
 
@@ -54,6 +55,10 @@ def _caption(action: str, what: str, args: dict[str, Any]) -> str:
         return "Диалог: " + ("OK" if args.get("accept") else "Отмена")
     if action == "screenshot":
         return "Снимок экрана"
+    if action == "run_js":
+        return f"JavaScript: {what or 'свой код'}"
+    if action == "use_tool":
+        return f"Свой инструмент {args.get('name')}({', '.join(f'{k}={v!r}' for k, v in (args.get('args') or {}).items())})"
     if action == "open":
         return f"Открыта страница {args.get('url')}"
     return action
@@ -112,6 +117,7 @@ class Session:
         self.vision = os.environ.get("MIMIC_VISION", "1") != "0"
         self.background = os.environ.get("MIMIC_BACKGROUND", "1" if self.run_dir else "0") == "1"
         self.viewport = os.environ.get("MIMIC_VIEWPORT") or None
+        self.device = os.environ.get("MIMIC_DEVICE") or ""
         self.tab: Tab | None = None
         self.rec = Recorder(self.run_dir) if self.run_dir else None
         self.lock = threading.Lock()
@@ -121,7 +127,7 @@ class Session:
             (self.run_dir / "tab.json").write_text(json.dumps({"tab": self.tab.id}))
 
     def open(self, url: str) -> Tab:
-        self.tab = Tab.open(url, background=self.background, viewport=self.viewport)
+        self.tab = Tab.open(url, background=self.background, viewport=self.viewport, device=self.device)
         self._remember_tab()
         return self.tab
 
@@ -183,12 +189,19 @@ class Session:
                 return (f"Шаг {n}. " if n else "") + (f"Ошибка: {error}\n" if error else "") + text
             tab.settle()
             snap = None
-            try:
-                snap = tab.snapshot()
-            except ActionError as e:
-                note = (note + "\n" if note else "") + str(e)
-            except BridgeError as e:
-                error = error or str(e)
+            for attempt in range(3):
+                try:
+                    snap = tab.snapshot()
+                    break
+                except ActionError as e:
+                    note = (note + "\n" if note else "") + str(e)
+                    break
+                except BridgeError as e:
+                    if attempt == 2:
+                        error = error or str(e)
+                    else:
+                        time.sleep(1.0)
+                        tab.settle()
             n = None
             if self.rec:
                 n = self.rec.record(tab, action, _caption(action, args.get("what", ""), args), args,
@@ -205,7 +218,9 @@ class Session:
 
 
 SESSION = Session()
-server = MCPServer("mimic", instructions=INSTRUCTIONS)
+SELF_TOOLS = os.environ.get("MIMIC_SELF_TOOLS", "1") != "0"
+server = MCPServer("mimic", instructions=INSTRUCTIONS + ("\n\nСвои инструменты (use_tool):\n" + toolbox.catalog_text()
+                                                         if SELF_TOOLS else ""))
 
 Ref = Annotated[int, Field(description="номер элемента [ref] из последнего снимка")]
 What = Annotated[str, Field(description="коротко, что это за элемент, — для отчёта, например «кнопка Войти»")]
@@ -356,15 +371,76 @@ def tool_screenshot() -> Any:
         return [f"Снимок{f' (шаг {n})' if n else ''}:", Image(data=buf.getvalue(), format="jpeg")]
 
 
+def _result_text(value: Any) -> str:
+    text = json.dumps(value, ensure_ascii=False, default=str) if not isinstance(value, str) else value
+    return text if len(text) <= 4000 else text[:4000] + "…(обрезано)"
+
+
+def _run_code(action: str, args: dict[str, Any], code: str, params: dict[str, Any], tool: str | None = None) -> str:
+    holder: dict[str, Any] = {}
+
+    def run(tab: Tab) -> str:
+        try:
+            holder["value"] = tab.run_js(code, params)
+        except BridgeError as e:
+            holder["error"] = str(e)
+            raise
+        return "Результат: " + _result_text(holder.get("value"))
+
+    out = SESSION.act(action, args, run)
+    if tool:
+        toolbox.record_use(tool, "error" not in holder)
+    return out
+
+
+if SELF_TOOLS:
+    @server.tool(name="run_js", description="Свой JavaScript на странице, как в консоли разработчика: когда обычных "
+                 "действий не хватает — найти элемент, прочитать состояние, подготовить действие. Код — тело async-функции, "
+                 "верни значение через return. Доступны args, deepAll(selector) (с теневым DOM), visible(el), textOf(el) и "
+                 "markRef(el) — даёт элементу номер [ref] для обычного click/type (кликать лучше им, а не el.click()).",
+                 structured_output=False)
+    def tool_run_js(code: Annotated[str, Field(description="тело async-функции на JavaScript")],
+                    what: Annotated[str, Field(description="коротко, зачем этот код — для отчёта")] = "") -> str:
+        return _run_code("run_js", {"what": what or "свой JavaScript", "code": code[:300]}, code, {})
+
+    @server.tool(name="save_tool", description="Сохранить удачный JavaScript как свой инструмент Mimic — он будет доступен "
+                 "в следующих прогонах всех кейсов (через use_tool). Сохраняй то, что пригодится ещё: найти кнопку-надпись, "
+                 "раскрыть меню, дождаться загрузки особого виджета.", structured_output=False)
+    def tool_save_tool(name: Annotated[str, Field(description="имя: латиница в нижнем регистре и «_», напр. open_lang_menu")],
+                       description: Annotated[str, Field(description="когда и зачем вызывать, что вернёт")],
+                       code: Annotated[str, Field(description="тело async-функции; параметры — в args")],
+                       params: Annotated[dict[str, str] | None, Field(description="параметры: имя → описание")] = None) -> str:
+        try:
+            tool = toolbox.save(name, description, code, params, SESSION.run_dir.name if SESSION.run_dir else None)
+        except toolbox.ToolboxError as e:
+            raise ToolError(str(e)) from None
+        if SESSION.rec:
+            SESSION.rec.record(None, "save_tool", f"Сохранён свой инструмент {name} (v{tool['version']})", {"name": name})
+        return f"Инструмент {name} сохранён (версия {tool['version']}). Вызывай: use_tool(name=\"{name}\", args={{…}})."
+
+    @server.tool(name="use_tool", description="Вызвать свой инструмент Mimic из библиотеки по имени.", structured_output=False)
+    def tool_use_tool(name: Annotated[str, Field(description="имя инструмента")],
+                      args: Annotated[dict[str, Any] | None, Field(description="параметры инструмента")] = None) -> str:
+        try:
+            tool = toolbox.get(name)
+        except toolbox.ToolboxError as e:
+            raise ToolError(str(e)) from None
+        return _run_code("use_tool", {"what": name, "name": name, "args": args or {}}, tool["code"], args or {}, tool=name)
+
+
 if SESSION.run_dir:
     @server.tool(name="finish", description="Закончить прогон кейса и записать итог. Вызывается один раз в конце.",
                  structured_output=False)
     def tool_finish(status: Annotated[Literal["passed", "failed", "blocked"], Field(
                         description="passed — ожидаемое видно; failed — приложение ведёт себя иначе; "
                                     "blocked — не удалось выполнить шаги")],
-                    summary: Annotated[str, Field(description="2–5 предложений: что сделал и что увидел")]) -> str:
+                    summary: Annotated[str, Field(description="2–5 предложений: что сделал и что увидел")],
+                    mimic_issue: Annotated[str, Field(description="чего не хватило инструментам Mimic (элемент виден на "
+                                                                  "скриншоте, но его нет в snapshot; действие не сработало; "
+                                                                  "нет нужного инструмента) — коротко и конкретно; "
+                                                                  "пусто, если инструменты справились")] = "") -> str:
         result = {"status": status, "summary": summary.strip(), "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                  "steps": SESSION.rec.n if SESSION.rec else 0}
+                  "steps": SESSION.rec.n if SESSION.rec else 0, "mimic_issue": mimic_issue.strip()}
         tmp = SESSION.run_dir / "result.tmp"
         tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(SESSION.run_dir / "result.json")

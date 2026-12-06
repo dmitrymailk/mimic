@@ -1,0 +1,8 @@
+title: Полигон — диалог подтверждения
+group: полигон
+url: https://the-internet.herokuapp.com/javascript_alerts
+steps: |
+  Нажми «Click for JS Confirm» и в диалоге браузера нажми «Отмена».
+expect: |
+  Под кнопками написано «You clicked: Cancel».
+tags: [showcase]

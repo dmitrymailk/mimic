@@ -46,7 +46,7 @@ def test_mcp_tools_record_steps(bridge, home, tmp_path):
     files_root = tmp_path / "cases"
     (files_root / "files").mkdir(parents=True)
     (files_root / "files" / "a.txt").write_text("hi")
-    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_HOME=str(home), MIMIC_RUN_DIR=str(run_dir),
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent), MIMIC_RUN_DIR=str(run_dir),
                MIMIC_START_URL="http://example.test/", MIMIC_FILES_ROOT=str(files_root), MIMIC_VISION="1",
                MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
     c = Client(env)
@@ -94,7 +94,7 @@ def test_mcp_tools_record_steps(bridge, home, tmp_path):
 
 
 def test_mcp_without_run_has_no_finish(bridge, home):
-    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_HOME=str(home),
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent),
                MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
     env.pop("MIMIC_RUN_DIR", None)
     c = Client(env)
@@ -108,5 +108,35 @@ def test_mcp_without_run_has_no_finish(bridge, home):
         assert res.get("isError") and "open" in res["content"][0]["text"]
         res = c.tool("open", url="http://example.test/")
         assert not res.get("isError") and "[2] input" in res["content"][0]["text"]
+    finally:
+        c.close()
+
+
+def test_agent_extends_itself(bridge, home):
+    run_dir = config.runs_dir() / "20261207-120000-demo-abcd"
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps({"id": run_dir.name, "case": {"title": "Демо"}}))
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent), MIMIC_RUN_DIR=str(run_dir),
+               MIMIC_START_URL="http://example.test/", MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    c = Client(env)
+    try:
+        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+        c.send("notifications/initialized", notify=True)
+        names = {t["name"] for t in c.send("tools/list")["tools"]}
+        assert {"run_js", "save_tool", "use_tool"} <= names
+        out = c.tool("run_js", code="return deepAll('label').length", what="посчитать подписи")
+        assert '"found": 3' in out["content"][0]["text"] and "markRef" in bridge.state["js"]
+        call = lambda tool, **a: c.send("tools/call", {"name": tool, "arguments": a})  # noqa: E731
+        saved = call("save_tool", name="open_menu", description="открыть меню языков", code="return 1",
+                     params={"lang": "код языка"})
+        assert "сохранён" in saved["content"][0]["text"]
+        assert json.loads((config.tools_dir() / "open_menu.json").read_text())["author_run"] == run_dir.name
+        call("use_tool", name="open_menu", args={"lang": "en"})
+        assert '"lang": "en"' in bridge.state["js"]
+        assert json.loads((config.tools_dir() / "open_menu.json").read_text())["uses"] == 1
+        bad = call("use_tool", name="nope")
+        assert bad.get("isError") and "open_menu" in bad["content"][0]["text"]
+        captions = [json.loads(x)["caption"] for x in (run_dir / "steps.jsonl").read_text().splitlines()]
+        assert "JavaScript: посчитать подписи" in captions and any(c.startswith("Свой инструмент open_menu") for c in captions)
     finally:
         c.close()

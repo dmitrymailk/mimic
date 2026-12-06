@@ -388,8 +388,19 @@ async function openFromPage(tabId, payload) {
 }
 
 let groupQueue = Promise.resolve();
+async function retryEdits(fn) {
+  for (let i = 0; ; i++) {
+    try {
+      return await fn();
+    } catch (e) {
+      if (i >= 25 || !String(e?.message || e).includes("cannot be edited")) throw e;
+      await sleep(200);
+    }
+  }
+}
+
 function openBackground(args) {
-  const run = groupQueue.then(() => openBackgroundNow(args));
+  const run = groupQueue.then(() => retryEdits(() => openBackgroundNow(args)));
   groupQueue = run.catch(() => {});
   return run;
 }

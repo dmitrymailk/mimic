@@ -24,11 +24,11 @@
 
 <section class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
 	<div class="mb-2 flex flex-wrap items-center gap-3">
-		<h2 class="text-sm font-semibold">История прогонов</h2>
+		<h2 class="text-sm font-semibold">История запусков</h2>
 		{#if all.length}
 			<a href={reportUrl({ label: labelFilter })} target="_blank" rel="noopener"
-				title={labelFilter ? `сводка по метке «${labelFilter}»: последний прогон каждого кейса под ней` : "готовая сводка одной страницей: по каждому кейсу — его последний прогон"}
-				class="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">📋 {labelFilter ? `сводка по метке ${labelFilter}` : "сводка по последним прогонам"}</a>
+				title={labelFilter ? `сводка по метке «${labelFilter}»: последний запуск каждого кейса под ней` : "готовая сводка одной страницей: по каждому кейсу — его последний запуск"}
+				class="rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1 text-xs font-semibold text-indigo-700 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-300">📋 {labelFilter ? `сводка по метке ${labelFilter}` : "сводка по последним запускам"}</a>
 		{/if}
 		{#if labelFilter}
 			<span class="inline-flex items-center gap-1 rounded-full border border-indigo-300 bg-white px-2.5 py-0.5 text-xs text-indigo-700 dark:border-indigo-800 dark:bg-slate-900 dark:text-indigo-300">
@@ -43,7 +43,7 @@
 		{/if}
 		<span class="ml-auto text-xs text-slate-500 dark:text-slate-400">~/.mimic/batches · клик по строке открывает отчёт</span>
 		{#if all.length}
-			<button onclick={() => remove(all)} title="удалить из истории все законченные прогоны"
+			<button onclick={() => remove(all)} title="удалить из истории все законченные запуски"
 				class="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300">🗑 очистить всё ({idle(all).length})</button>
 		{/if}
 	</div>
@@ -64,7 +64,7 @@
 						<td class="px-3 py-2 text-xs tabular-nums">{clock(r.created)}</td>
 						<td class="px-3 py-2 font-medium">
 							<button type="button" onclick={(e) => { stop(e); labelFilter = labelFilter === r.label ? "" : r.label; }}
-								title={labelFilter === r.label ? "снять фильтр по метке" : `только прогоны с меткой «${r.label}»; затем «📋 сводка по метке»`}
+								title={labelFilter === r.label ? "снять фильтр по метке" : `только запуски с меткой «${r.label}»; затем «📋 сводка по метке»`}
 								class="text-left text-indigo-700 underline decoration-indigo-300 decoration-dotted underline-offset-4 hover:decoration-solid dark:text-indigo-300">{r.label}</button>
 							{#if r.running}<span class="ml-1.5 text-[11px] font-normal text-amber-600">идёт {r.done}/{r.total}</span>{/if}
 						</td>
@@ -84,7 +84,7 @@
 						</td>
 					</tr>
 				{:else}
-					<tr><td colspan="9" class="px-3 py-6 text-center text-xs text-slate-500">прогонов пока не было</td></tr>
+					<tr><td colspan="9" class="px-3 py-6 text-center text-xs text-slate-500">запусков пока не было</td></tr>
 				{/each}
 			</tbody>
 		</table>
