@@ -1,0 +1,9 @@
+[project]
+name = "mimic"
+version = "0.1.0"
+description = "ИИ в роли пользователя: проходит UI-сценарии в настоящем браузере, снимает каждый шаг, судья выносит вердикт"
+requires-python = ">=3.10"
+dependencies = ["mcp>=2.3,<3", "pyyaml>=6", "Pillow>=10"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

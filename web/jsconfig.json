@@ -1,0 +1,13 @@
+{
+	"compilerOptions": {
+		"moduleResolution": "bundler",
+		"target": "ES2022",
+		"module": "ESNext",
+		"checkJs": false,
+		"allowJs": true,
+		"skipLibCheck": true,
+		"verbatimModuleSyntax": true,
+		"types": ["svelte"]
+	},
+	"include": ["src/**/*.js", "src/**/*.svelte"]
+}

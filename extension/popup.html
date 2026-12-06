@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<style>
+  :root { --bg: #fff; --fg: #1d1d22; --muted: #6b6f7b; --line: #e6e8ee; --card: #f5f6f9;
+          --ok: #1f9d55; --fail: #d33b3b; --run: #4f46e5; --accent: #4f46e5; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #18181c; --fg: #ececf1; --muted: #9a9eab; --line: #2c2d34; --card: #212228; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; width: 360px; background: var(--bg); color: var(--fg);
+         font: 13px/1.45 -apple-system, system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 8px; padding: 12px 14px; border-bottom: 1px solid var(--line); }
+  header b { font-size: 14px; }
+  .conn { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+  .dot.on { background: var(--ok); } .dot.off { background: var(--fail); } .dot.busy { background: var(--run); }
+  main { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; max-height: 520px; overflow: auto; }
+  .hint { color: var(--muted); }
+  .run { background: var(--card); border-radius: 10px; padding: 9px 11px; }
+  .run .top { display: flex; align-items: center; gap: 6px; }
+  .run .title { font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .run .msg { color: var(--muted); margin-top: 3px; white-space: pre-wrap; word-break: break-word; }
+  .pill { font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; background: var(--line); }
+  .pill.running { background: #e0e7ff; color: #4338ca; } .pill.passed, .pill.done { background: #d7f3e3; color: #13723c; }
+  .pill.failed, .pill.error, .pill.timeout { background: #f8dada; color: #a42222; } .pill.blocked { background: #f3ead2; color: #7a5a07; }
+  button { font: inherit; border: 1px solid var(--line); background: var(--card); color: var(--fg);
+           border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+  button:hover { border-color: var(--muted); }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  button.small { padding: 1px 8px; font-size: 11px; }
+  .row { display: flex; gap: 8px; align-items: center; }
+  details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
+  input { font: inherit; width: 90px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+</style>
+</head>
+<body>
+  <header>
+    <b>Mimic</b>
+    <span class="conn"><span class="dot" id="dot"></span><span id="conn">…</span></span>
+  </header>
+  <main>
+    <div class="row"><button class="primary" id="panel">Открыть панель</button><button id="clear">Очистить</button></div>
+    <div id="runs"><p class="hint">Прогонов пока не было.</p></div>
+    <details>
+      <summary>Настройки</summary>
+      <div class="row" style="margin-top:8px">
+        <span>Порт моста</span><input id="port" type="number" min="1024" max="65535"><button id="save">Сохранить</button>
+      </div>
+    </details>
+  </main>
+  <script src="popup.js"></script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+@import "tailwindcss";
+
+@theme {
+	--font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+	--font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+	--color-accent: #4f46e5;
+	--color-accent-deep: #4338ca;
+	--color-mint: #818cf8;
+	--color-shade: #3730a3;
+	--color-ink: #0e1421;
+}
+
+@layer base {
+	*, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--color-slate-200, currentColor); }
+	@media (prefers-color-scheme: dark) {
+		*, ::after, ::before, ::backdrop, ::file-selector-button { border-color: rgb(255 255 255 / .09); }
+	}
+	button:not(:disabled), [role="button"]:not(:disabled), summary, label[for] { cursor: pointer; }
+	details > summary { list-style: none; }
+	details > summary::-webkit-details-marker { display: none; }
+}
+
+.wordmark {
+	font-weight: 800;
+	letter-spacing: -0.035em;
+	text-shadow: 0.075em 0.06em 0 var(--color-mint);
+}
+
+.scroll-thin::-webkit-scrollbar { width: 8px; height: 8px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: rgb(148 163 184 / .45); border-radius: 8px; }
+
+.btn {
+	display: inline-flex; align-items: center; gap: .35rem; border-radius: .6rem; padding: .35rem .75rem;
+	font-size: .8125rem; font-weight: 500; border-width: 1px; background: white; transition: background .15s, border-color .15s;
+}
+.btn:hover:not(:disabled) { background: var(--color-slate-50); border-color: var(--color-slate-300); }
+.btn:disabled { opacity: .45; }
+.btn-primary { background: var(--color-accent); border-color: var(--color-accent); color: white; font-weight: 600; }
+.btn-primary:hover:not(:disabled) { background: var(--color-accent-deep); border-color: var(--color-accent-deep); }
+.btn-danger { color: var(--color-rose-600); }
+@media (prefers-color-scheme: dark) {
+	.btn { background: rgb(255 255 255 / .04); }
+	.btn:hover:not(:disabled) { background: rgb(255 255 255 / .08); border-color: rgb(255 255 255 / .2); }
+	.btn-primary { background: var(--color-accent); }
+	.btn-danger { color: var(--color-rose-400); }
+}
+
+.field {
+	width: 100%; border-width: 1px; border-radius: .6rem; padding: .45rem .65rem; font-size: .875rem; background: white;
+}
+.field:focus { outline: 2px solid rgb(79 70 229 / .3); border-color: var(--color-accent); }
+@media (prefers-color-scheme: dark) { .field { background: rgb(255 255 255 / .04); } }
+
+.card { border-width: 1px; border-radius: 1rem; background: white; }
+@media (prefers-color-scheme: dark) { .card { background: rgb(255 255 255 / .03); } }

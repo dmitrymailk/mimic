@@ -1,0 +1,131 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Список дел — демо Mimic</title>
+<style>
+  :root { --bg: #f6f5fb; --card: #fff; --fg: #1d1b29; --muted: #77748a; --line: #e5e3ef; --accent: #ff8a28; --violet: #6a4f96; }
+  * { box-sizing: border-box; }
+  body { margin: 0; min-height: 100vh; background: var(--bg); color: var(--fg); font: 15px/1.5 -apple-system, system-ui, sans-serif;
+         display: flex; justify-content: center; padding: 48px 16px; }
+  main { width: 100%; max-width: 520px; }
+  h1 { font-size: 28px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 18px; box-shadow: 0 6px 24px rgba(30, 20, 60, .06); }
+  form { display: flex; gap: 8px; }
+  input[type=text] { flex: 1; font: inherit; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+  button, .file { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 10px; padding: 9px 14px; cursor: pointer; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  ul { list-style: none; margin: 16px 0 8px; padding: 0; }
+  li { display: flex; align-items: center; gap: 10px; padding: 9px 4px; border-bottom: 1px solid var(--line); }
+  li.done span { text-decoration: line-through; color: var(--muted); }
+  li span { flex: 1; }
+  li button { padding: 3px 9px; font-size: 13px; color: var(--muted); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+  .bar .count { margin-right: auto; color: var(--muted); }
+  .filters button.on { border-color: var(--violet); color: var(--violet); font-weight: 600; }
+  .empty { color: var(--muted); padding: 10px 4px; }
+  .attach { margin-top: 16px; display: flex; align-items: center; gap: 10px; color: var(--muted); }
+  .attach input { display: none; }
+  .toast { position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%); background: #1d1b29; color: #fff; padding: 10px 16px;
+           border-radius: 10px; opacity: 0; transition: opacity .2s; }
+  .toast.show { opacity: 1; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Список дел</h1>
+  <p class="sub">Демо-приложение для Mimic. В нём специально есть одна ошибка.</p>
+  <div class="card">
+    <form id="form">
+      <input type="text" id="task" placeholder="Новая задача" autocomplete="off" aria-label="Новая задача">
+      <button class="primary" type="submit">Добавить</button>
+    </form>
+    <ul id="list"></ul>
+    <div class="bar">
+      <span class="count" id="count"></span>
+      <span class="filters" id="filters">
+        <button type="button" data-f="all" class="on">Все</button>
+        <button type="button" data-f="active">Активные</button>
+        <button type="button" data-f="done">Выполненные</button>
+      </span>
+    </div>
+    <div class="bar">
+      <button type="button" id="clear">Очистить выполненные</button>
+      <button type="button" id="wipe">Удалить всё</button>
+    </div>
+    <label class="attach"><span class="file">📎 Прикрепить файл</span><input type="file" id="file"><span id="fileinfo">Файл не выбран</span></label>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+<script>
+let tasks = [];
+let filter = "all";
+let seq = 0;
+const $ = (id) => document.getElementById(id);
+const plural = (n) => (n % 10 === 1 && n % 100 !== 11 ? "задача" : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? "задачи" : "задач");
+
+function toast(text) {
+  const t = $("toast");
+  t.textContent = text;
+  t.classList.add("show");
+  clearTimeout(t._h);
+  t._h = setTimeout(() => t.classList.remove("show"), 1800);
+}
+
+function render() {
+  const list = $("list");
+  list.innerHTML = "";
+  const shown = tasks.filter((t) => filter === "all" || (filter === "done" ? t.done : !t.done));
+  if (!shown.length) list.innerHTML = '<li class="empty">Задач нет</li>';
+  for (const t of shown) {
+    const li = document.createElement("li");
+    li.className = t.done ? "done" : "";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = t.done;
+    box.setAttribute("aria-label", "Выполнено: " + t.text);
+    box.onchange = () => { t.done = box.checked; render(); };
+    const span = document.createElement("span");
+    span.textContent = t.text;
+    const del = document.createElement("button");
+    del.type = "button";
+    del.textContent = "Удалить";
+    del.setAttribute("aria-label", "Удалить: " + t.text);
+    del.onclick = () => { tasks = tasks.filter((x) => x !== t); render(); };
+    li.append(box, span, del);
+    list.append(li);
+  }
+  const left = tasks.filter((t) => !t.done).length;
+  $("count").textContent = `Осталось: ${left} ${plural(left)}`;
+  for (const b of document.querySelectorAll("#filters button")) b.classList.toggle("on", b.dataset.f === filter);
+}
+
+$("form").onsubmit = (e) => {
+  e.preventDefault();
+  const text = $("task").value.trim();
+  if (!text) return toast("Введите текст задачи");
+  tasks.push({ id: ++seq, text, done: false });
+  $("task").value = "";
+  render();
+  toast("Задача добавлена");
+};
+for (const b of document.querySelectorAll("#filters button")) b.onclick = () => { filter = b.dataset.f; render(); };
+$("clear").onclick = () => {
+  tasks = tasks.filter((t) => t.done);
+  render();
+  toast("Выполненные очищены");
+};
+$("wipe").onclick = () => {
+  if (!tasks.length) return toast("Список уже пуст");
+  if (confirm(`Удалить все задачи (${tasks.length})?`)) { tasks = []; render(); toast("Все задачи удалены"); }
+};
+$("file").onchange = () => {
+  const f = $("file").files[0];
+  $("fileinfo").textContent = f ? `Вложение: ${f.name} (${f.size} байт)` : "Файл не выбран";
+};
+render();
+</script>
+</body>
+</html>

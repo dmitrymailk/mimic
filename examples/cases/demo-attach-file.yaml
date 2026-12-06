@@ -1,0 +1,8 @@
+title: Прикрепить файл
+url: "{panel}/demo/todo.html"
+steps: |
+  Прикрепи к списку файл files/notes.txt через «Прикрепить файл».
+expect: |
+  Под кнопкой видно «Вложение: notes.txt» и размер файла в байтах.
+files: [files/notes.txt]
+tags: [demo]

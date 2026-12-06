@@ -1,0 +1,112 @@
+import json
+import os
+import subprocess
+import sys
+
+from mimic import config
+
+
+class Client:
+    def __init__(self, env):
+        self.p = subprocess.Popen([sys.executable, "-m", "mimic", "mcp"], cwd=config.REPO, env=env, stdin=subprocess.PIPE,
+                                  stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.n = 0
+
+    def send(self, method, params=None, notify=False):
+        msg = {"jsonrpc": "2.0", "method": method}
+        if params is not None:
+            msg["params"] = params
+        if not notify:
+            self.n += 1
+            msg["id"] = self.n
+        self.p.stdin.write(json.dumps(msg) + "\n")
+        self.p.stdin.flush()
+        if notify:
+            return None
+        while True:
+            line = self.p.stdout.readline()
+            assert line, self.p.stderr.read()
+            data = json.loads(line)
+            if data.get("id") == self.n:
+                assert "error" not in data, data
+                return data["result"]
+
+    def tool(self, name, **args):
+        return self.send("tools/call", {"name": name, "arguments": args})
+
+    def close(self):
+        self.p.stdin.close()
+        self.p.wait(10)
+
+
+def test_mcp_tools_record_steps(bridge, home, tmp_path):
+    run_dir = config.runs_dir() / "20261206-120000-demo-abcd"
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps({"id": run_dir.name, "case": {"title": "Демо"}}))
+    files_root = tmp_path / "cases"
+    (files_root / "files").mkdir(parents=True)
+    (files_root / "files" / "a.txt").write_text("hi")
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_HOME=str(home), MIMIC_RUN_DIR=str(run_dir),
+               MIMIC_START_URL="http://example.test/", MIMIC_FILES_ROOT=str(files_root), MIMIC_VISION="1",
+               MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    c = Client(env)
+    try:
+        init = c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                                     "clientInfo": {"name": "test", "version": "1"}})
+        assert init["serverInfo"]["name"] == "mimic"
+        c.send("notifications/initialized", notify=True)
+        names = {t["name"] for t in c.send("tools/list")["tools"]}
+        assert {"snapshot", "click", "type", "press", "upload", "wait", "finish", "dialog", "screenshot"} <= names
+
+        snap = c.tool("snapshot")
+        text = snap["content"][0]["text"]
+        assert "[1] button «Добавить»" in text and "Список дел" in text
+        opened = [a for a, args in bridge.calls if a == "open"]
+        assert opened and dict(bridge.calls)["open"]["background"] is True and dict(bridge.calls)["open"]["group"] == "Mimic"
+
+        res = c.tool("click", ref=1, what="кнопка Добавить")
+        assert not res.get("isError")
+        assert res["content"][0]["text"].startswith("Шаг 2.")
+        steps = [json.loads(x) for x in (run_dir / "steps.jsonl").read_text().splitlines()]
+        assert [s["action"] for s in steps] == ["open", "click"]
+        assert steps[1]["caption"] == "Клик: кнопка Добавить"
+        assert (run_dir / steps[1]["shot"]).exists() and (run_dir / steps[1]["thumb"]).exists()
+        assert (run_dir / "pages" / "002.txt").read_text().startswith("URL: http://example.test/")
+        assert json.loads((run_dir / "tab.json").read_text()) == {"tab": 77}
+
+        c.tool("type", ref=2, text="Купить молоко", submit=True, what="поле задачи")
+        assert bridge.state["typed"] == "Купить молоко"
+
+        bad = c.tool("upload", ref=2, files=["../../etc/passwd"])
+        assert bad.get("isError") and "вне папки кейсов" in bad["content"][0]["text"]
+        ok = c.tool("upload", ref=2, files=["files/a.txt"])
+        assert not ok.get("isError")
+
+        pic = c.tool("screenshot")
+        assert any(part["type"] == "image" for part in pic["content"])
+
+        done = c.tool("finish", status="passed", summary="Задача добавилась.")
+        assert "Итог записан" in done["content"][0]["text"]
+        result = json.loads((run_dir / "result.json").read_text())
+        assert result["status"] == "passed" and result["steps"] >= 5
+    finally:
+        c.close()
+
+
+def test_mcp_without_run_has_no_finish(bridge, home):
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_HOME=str(home),
+               MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    env.pop("MIMIC_RUN_DIR", None)
+    c = Client(env)
+    try:
+        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "test", "version": "1"}})
+        c.send("notifications/initialized", notify=True)
+        names = {t["name"] for t in c.send("tools/list")["tools"]}
+        assert "finish" not in names and "open" in names
+        res = c.tool("snapshot")
+        assert res.get("isError") and "open" in res["content"][0]["text"]
+        res = c.tool("open", url="http://example.test/")
+        assert not res.get("isError") and "[2] input" in res["content"][0]["text"]
+    finally:
+        c.close()
