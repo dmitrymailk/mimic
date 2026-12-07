@@ -23,7 +23,7 @@ def _req(path, method="GET", headers=None, body=None, host=None):
 
 
 def test_roundtrip_and_health(bridge):
-    assert call("tabs") == [{"id": 77, "url": "http://example.test/"}]
+    assert call("tabs")[0] == {"id": 77, "url": "http://example.test/", "group": "Mimic · project"}
     h = health()
     assert h["extension"] is True and h["version"] == "0.1.0"
     assert h["panel"].startswith("http://127.0.0.1:")
@@ -52,9 +52,13 @@ def test_browser_pages_are_rejected(bridge):
 
 
 def test_second_browser_is_busy(bridge):
-    status = _req("/poll", headers={"X-Mimic": "ext", "X-Mimic-Instance": "another"})
+    from mimic.bridge import extension_build
+
+    status = _req("/poll", headers={"X-Mimic": "ext", "X-Mimic-Instance": "another", "X-Mimic-Build": extension_build()})
     assert status == 409
     assert health()["other_browsers"] == 1
+    assert _req("/poll", headers={"X-Mimic": "ext", "X-Mimic-Instance": "legacy"}) == 200
+    assert _req("/poll", headers={"X-Mimic": "ext", "X-Mimic-Instance": "legacy"}) == 409
 
 
 def test_no_extension_fails_fast(home, monkeypatch):
@@ -84,3 +88,29 @@ def test_outdated_extension_gets_reload_once(bridge):
     assert poll("old-build") == {"id": 0, "action": "reloadExtension", "args": {}}
     assert health()["outdated"] is True
     assert extension_build() and len(extension_build()) == 16
+
+
+def test_guest_extension_is_not_reloaded(home):
+    from urllib.parse import quote
+
+    from mimic.bridge import BridgeState
+
+    state = BridgeState(17367)
+    ours, other = quote(str(config.root())), quote("/elsewhere/копия")
+    assert state.claim("ext-1", "0.1.0", other)
+    assert state.guest() and not state.needs_reload("ext-1", "old-build")
+    h = state.health()
+    assert h["guest"] and h["home"] == "/elsewhere/копия" and not h["outdated"] and h["root"] == str(config.root())
+    assert state.claim("ext-2", "0.1.0", ours)
+    assert not state.guest() and not state.claim("ext-1", "0.1.0", other)
+    assert not state.claim("ext-3", "0.1.0", ours)
+
+
+def test_legacy_extension_is_asked_to_reload(home):
+    from mimic.bridge import BridgeState
+
+    state = BridgeState(17365)
+    assert state.claim("old-owner", "0.1.0")
+    assert state.legacy_reload("old-other", "stale-build")
+    assert not state.legacy_reload("old-other", "stale-build")
+    assert state.claim("new-home", "0.1.0", str(config.root())) and state.owner == "new-home"

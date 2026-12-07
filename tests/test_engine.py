@@ -150,3 +150,41 @@ def test_codex_events():
 def test_harness_from_env(home, monkeypatch):
     monkeypatch.setenv("MIMIC_HARNESS", "codex")
     assert config.load_settings()["harness"] == "codex"
+
+
+def test_detect_harness_from_env():
+    assert engine.detect_harness({"CODEX_THREAD_ID": "x", "CLAUDECODE": "1"}) == "codex"
+    assert engine.detect_harness({"QWEN_CODE": "1"}) == "qwen"
+    assert engine.detect_harness({"CLAUDECODE": "1"}) == "claude"
+    assert engine.detect_harness({}) is None
+
+
+def test_setup_adopts_installing_agent(home, monkeypatch):
+    from mimic import cli
+
+    for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "QWEN_CODE"):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setenv("CODEX_THREAD_ID", "t1")
+    monkeypatch.setattr(config, "ensure_ports", lambda: (config.BRIDGE_PORT, config.PANEL_PORT, None))
+    config.local_settings_path().write_text("# личное\nmodel:\n  agent: \"m\"\n")
+    assert cli.main(["setup"]) == 0
+    assert config.load_settings()["harness"] == "codex"
+    text = config.local_settings_path().read_text()
+    assert text.startswith("# личное") and "agent: \"m\"" in text
+    monkeypatch.setenv("CODEX_THREAD_ID", "")
+    monkeypatch.setenv("QWEN_CODE", "1")
+    assert cli.main(["setup"]) == 0
+    assert config.load_settings()["harness"] == "codex"
+
+
+def test_ports_move_when_another_copy_runs(home, monkeypatch):
+    owners = {17365: "/elsewhere/mimic", 17366: "/elsewhere/mimic"}
+    monkeypatch.delenv("MIMIC_BRIDGE_PORT", raising=False)
+    monkeypatch.delenv("MIMIC_PORT", raising=False)
+    monkeypatch.setattr(config, "port_owner", lambda p: owners.get(p))
+    bridge, panel, moved = config.ensure_ports()
+    assert (bridge, panel) == (17367, 17368) and moved == "/elsewhere/mimic"
+    assert json.loads(config.ports_path().read_text()) == {"bridge": 17367, "panel": 17368}
+    assert json.loads(config.extension_port_path().read_text()) == {"bridge": 17367, "root": str(config.root())}
+    owners[17367] = str(config.root())
+    assert config.ensure_ports()[:2] == (17367, 17368)

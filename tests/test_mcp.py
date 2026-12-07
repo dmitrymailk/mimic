@@ -62,7 +62,7 @@ def test_mcp_tools_record_steps(bridge, home, tmp_path):
         text = snap["content"][0]["text"]
         assert "[1] button «Добавить»" in text and "Список дел" in text
         opened = [a for a, args in bridge.calls if a == "open"]
-        assert opened and dict(bridge.calls)["open"]["background"] is True and dict(bridge.calls)["open"]["group"] == "Mimic"
+        assert opened and dict(bridge.calls)["open"]["background"] is True and dict(bridge.calls)["open"]["group"] == "Mimic · project"
 
         res = c.tool("click", ref=1, what="кнопка Добавить")
         assert not res.get("isError")
@@ -93,7 +93,9 @@ def test_mcp_tools_record_steps(bridge, home, tmp_path):
         c.close()
 
 
-def test_mcp_without_run_has_no_finish(bridge, home):
+def test_interactive_mcp_records_agent_check(bridge, home):
+    from mimic import live, runner
+
     env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent),
                MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
     env.pop("MIMIC_RUN_DIR", None)
@@ -103,11 +105,22 @@ def test_mcp_without_run_has_no_finish(bridge, home):
                               "clientInfo": {"name": "test", "version": "1"}})
         c.send("notifications/initialized", notify=True)
         names = {t["name"] for t in c.send("tools/list")["tools"]}
-        assert "finish" not in names and "open" in names
+        assert {"open", "finish", "tabs", "switch_tab", "downloads"} <= names
         res = c.tool("snapshot")
         assert res.get("isError") and "open" in res["content"][0]["text"]
         res = c.tool("open", url="http://example.test/")
         assert not res.get("isError") and "[2] input" in res["content"][0]["text"]
+        rid = live.state()["run"]
+        run = runner.load(rid)
+        assert run["origin"] == "agent" and run["status"] == "running" and run["batch"]
+        c.tool("click", ref=1, what="кнопка Добавить")
+        assert [s["caption"] for s in runner.steps(rid)][-1] == "Клик: кнопка Добавить"
+        assert "example.test" in c.tool("tabs")["content"][0]["text"]
+        assert not c.tool("switch_tab", tab="example").get("isError")
+        out = c.tool("finish", status="passed", summary="Добавил задачу.")
+        assert rid in out["content"][0]["text"]
+        done = runner.load(rid)
+        assert done["status"] == "done" and done["driver"]["status"] == "passed" and "run" not in live.state()
     finally:
         c.close()
 
@@ -208,18 +221,47 @@ def test_judge_role_tools_and_verdict(bridge, home):
         c.close()
 
 
-def test_terminal_browser_keeps_tab_between_calls(bridge, home):
+def test_terminal_browser_records_agent_check(bridge, home):
+    from mimic import live, runner
+
     env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent),
                MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
     env.pop("MIMIC_RUN_DIR", None)
-    run = lambda *a: subprocess.run([sys.executable, "-m", "mimic", "browser", *a], cwd=config.REPO, env=env,  # noqa: E731
+    run = lambda *a: subprocess.run([sys.executable, "-m", "mimic", *a], cwd=config.REPO, env=env,  # noqa: E731
                                     capture_output=True, text=True, timeout=60)
-    out = run("open", "http://example.test/")
-    assert out.returncode == 0 and "[2] input" in out.stdout, out.stderr
-    assert json.loads((home / "browser.json").read_text())["tab"] == 77
-    out = run("click", "1", "кнопка", "Добавить")
+    out = run("browser", "snapshot")
+    assert out.returncode != 0 and "нет начатой проверки" in out.stderr
+    out = run("browser", "open", "http://example.test/", "--title", "Проверка задач")
+    assert out.returncode == 0 and "[2] input" in out.stdout and "Запись проверки" in out.stdout, out.stderr
+    rid = live.state()["run"]
+    d = runner.run_dir(rid)
+    assert json.loads((d / "tab.json").read_text())["tab"] == 77
+    assert runner.load(rid)["case"]["title"] == "Проверка задач"
+    out = run("browser", "click", "1", "кнопка", "Добавить")
     assert out.returncode == 0 and "Готово" in out.stdout, out.stderr
-    out = run("screenshot")
-    assert out.returncode == 0 and "Снимок экрана:" in out.stdout
-    assert run("close").returncode == 0 and not (home / "browser.json").exists()
+    out = run("browser", "screenshot")
+    assert out.returncode == 0 and str(d / "steps") in out.stdout
+    assert [s["caption"] for s in runner.steps(rid)] == ["Открыта страница http://example.test/", "Клик: кнопка Добавить",
+                                                         "Снимок экрана"]
+    assert "example.test" in run("browser", "tabs").stdout
+    out = run("finish", "passed", "--summary", "Задача добавлена.")
+    assert out.returncode == 0 and f"#/run/{rid}" in out.stdout, out.stderr
+    final = runner.load(rid)
+    assert final["status"] == "done" and final["driver"]["status"] == "passed" and "run" not in live.state()
     assert any(a == "close" for a, _ in bridge.calls)
+    assert run("browser", "click", "1").returncode != 0
+
+
+def test_tab_tools_hide_foreign_tabs(bridge, home):
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent),
+               MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    env.pop("MIMIC_RUN_DIR", None)
+    c = Client(env)
+    try:
+        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+        c.send("notifications/initialized", notify=True)
+        text = c.tool("tabs")["content"][0]["text"]
+        assert "example.test" in text and "private.example" not in text
+        assert c.tool("switch_tab", tab="private").get("isError")
+    finally:
+        c.close()

@@ -137,6 +137,10 @@ class Session:
         self.rec = Recorder(self.run_dir) if self.run_dir else None
         self.lock = threading.Lock()
 
+    def attach(self, run_dir: Path) -> None:
+        self.run_dir = run_dir
+        self.rec = Recorder(run_dir)
+
     def _remember_tab(self) -> None:
         if self.run_dir and self.tab:
             (self.run_dir / "tab.json").write_text(json.dumps({"tab": self.tab.id, "device": self.tab.device}))
@@ -233,6 +237,7 @@ class Session:
 
 
 SESSION = Session()
+INTERACTIVE = SESSION.run_dir is None
 SELF_TOOLS = os.environ.get("MIMIC_SELF_TOOLS", "1") != "0"
 server = MCPServer("mimic", instructions=INSTRUCTIONS + ("\n\nСвои инструменты (use_tool):\n" + toolbox.catalog_text()
                                                          if SELF_TOOLS else ""))
@@ -246,6 +251,11 @@ What = Annotated[str, Field(description="коротко, что это за эл
 def tool_open(url: Annotated[str, Field(description="адрес http(s)://…")]) -> str:
     if not re.match(r"^https?://", url):
         raise ToolError("адрес должен начинаться с http:// или https://")
+    if INTERACTIVE and SESSION.rec is None:
+        from mimic import live, runner
+
+        rid = live.current() or live.start(url)
+        SESSION.attach(runner.run_dir(rid))
     if SESSION.tab is None and not SESSION.start_url:
         with SESSION.lock:
             try:
@@ -361,6 +371,58 @@ def tool_dialog(accept: Annotated[bool, Field(description="true — OK, false �
     return SESSION.act("dialog", {"accept": accept, "text": text}, run)
 
 
+def _my_tabs() -> list[dict[str, Any]]:
+    from mimic.browser import group_name
+
+    try:
+        items = call("tabs", timeout=10)
+    except BridgeError as e:
+        raise ToolError(str(e)) from None
+    cur = SESSION.tab.id if SESSION.tab else None
+    return [t for t in items if t.get("group") == group_name() or t["id"] == cur]
+
+
+@server.tool(name="tabs", description="Вкладки Mimic: id, адрес, заголовок (и те, что страница открыла сама). "
+             "Чтобы перейти в другую — switch_tab.", structured_output=False)
+def tool_tabs() -> str:
+    items = _my_tabs()
+    cur = SESSION.tab.id if SESSION.tab else None
+    lines = [f"{'→' if t['id'] == cur else ' '} {t['id']}  {t.get('title') or ''} — {t.get('url') or ''}" for t in items]
+    return "Вкладки Mimic (→ — текущая):\n" + ("\n".join(lines) or "(нет)")
+
+
+@server.tool(name="switch_tab", description="Перейти в другую вкладку: по id из tabs или по части адреса/заголовка. "
+             "Например, когда ссылка открылась в новой вкладке.", structured_output=False)
+def tool_switch_tab(tab: Annotated[str, Field(description="id вкладки или часть её адреса или заголовка")]) -> str:
+    items = _my_tabs()
+    key = str(tab).strip()
+    found = [t for t in items if str(t["id"]) == key] or [
+        t for t in items if key and (key.lower() in (t.get("url") or "").lower() or key.lower() in (t.get("title") or "").lower())]
+    if not found:
+        raise ToolError(f"вкладки «{key}» нет — посмотри tabs")
+    if len(found) > 1:
+        raise ToolError("подходит несколько вкладок: " + "; ".join(f"{t['id']} {t.get('url')}" for t in found[:6]))
+    target = found[0]
+    with SESSION.lock:
+        SESSION.tab = Tab(target["id"], SESSION.device)
+        SESSION._remember_tab()
+    return SESSION.act("switch_tab", {"what": target.get("title") or target.get("url") or ""},
+                       lambda t: f"Текущая вкладка — {target.get('url')}.")
+
+
+@server.tool(name="downloads", description="Что браузер скачал за последние минуты: файл, размер, состояние.",
+             structured_output=False)
+def tool_downloads(minutes: Annotated[float, Field(description="за сколько минут, по умолчанию 30")] = 30) -> str:
+    try:
+        items = call("downloads", since=int((time.time() - max(1.0, float(minutes)) * 60) * 1000), timeout=10)
+    except BridgeError as e:
+        raise ToolError(str(e)) from None
+    if not items:
+        return "Загрузок нет."
+    return "\n".join(f"- {d.get('file')} · {d.get('state')} · {d.get('bytes') or 0} байт"
+                     + (f" · ошибка {d['error']}" if d.get("error") else "") + f" · {d.get('url')}" for d in items)
+
+
 @server.tool(name="screenshot", description="Снимок видимой части страницы — посмотреть глазами.",
              structured_output=False)
 def tool_screenshot() -> Any:
@@ -443,7 +505,7 @@ if SELF_TOOLS:
         return _run_code("use_tool", {"what": name, "name": name, "args": args or {}}, tool["code"], args or {}, tool=name)
 
 
-if SESSION.run_dir and ROLE != "judge":
+if ROLE != "judge":
     @server.tool(name="finish", description="Закончить запуск кейса и записать итог. Вызывается один раз в конце.",
                  structured_output=False)
     def tool_finish(status: Annotated[Literal["passed", "failed", "blocked"], Field(
@@ -454,11 +516,21 @@ if SESSION.run_dir and ROLE != "judge":
                                                                   "скриншоте, но его нет в snapshot; действие не сработало; "
                                                                   "нет нужного инструмента) — коротко и конкретно; "
                                                                   "пусто, если инструменты справились")] = "") -> str:
+        if SESSION.run_dir is None:
+            raise ToolError("записи нет: проверка начинается с open")
         result = {"status": status, "summary": summary.strip(), "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                   "steps": SESSION.rec.n if SESSION.rec else 0, "mimic_issue": mimic_issue.strip()}
         tmp = SESSION.run_dir / "result.tmp"
         tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(SESSION.run_dir / "result.json")
+        from mimic import live
+
+        if live.state().get("run") == SESSION.run_dir.name:
+            rid = SESSION.run_dir.name
+            live.end()
+            if INTERACTIVE:
+                SESSION.tab, SESSION.run_dir, SESSION.rec = None, None, None
+            return f"Итог записан, запуск {rid} закрыт — он в панели. Судья: bin/mimic judge {rid}"
         return "Итог записан. Больше ничего не делай и закончи ответ."
 
 

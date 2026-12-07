@@ -7,3 +7,4 @@ web/node_modules/
 .mimic/
 .claude/*
 !.claude/skills/
+extension/port.json

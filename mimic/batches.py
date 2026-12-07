@@ -47,6 +47,15 @@ def create(case_ids: list[str], label: str = "", origin: str = "panel", params: 
     return batch
 
 
+def wrap(run_ids: list[str], label: str, origin: str, params: dict[str, Any] | None = None) -> dict[str, Any]:
+    bid = f"b{datetime.now():%Y%m%d-%H%M%S}-{secrets.token_hex(2)}"
+    batch = {"id": bid, "label": label, "created": runner.now_iso(), "origin": origin,
+             "params": {"parallel": 1, **(params or {})}, "runs": list(run_ids)}
+    root().mkdir(parents=True, exist_ok=True)
+    runner.write_json(path_for(bid), batch)
+    return batch
+
+
 def load(batch_id: str) -> dict[str, Any]:
     data = runner.read_json(path_for(batch_id))
     if not data:

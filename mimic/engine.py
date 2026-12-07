@@ -36,6 +36,20 @@ HARNESSES: dict[str, dict[str, Any]] = {
 
 CAUSES = ("ok", "app", "case", "mimic", "env")
 
+DETECT = (
+    ("codex", ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_VERSION")),
+    ("qwen", ("QWEN_CODE",)),
+    ("claude", ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")),
+)
+
+
+def detect_harness(env: dict[str, str] | None = None) -> str | None:
+    env = os.environ if env is None else env
+    for name, keys in DETECT:
+        if any(env.get(k) for k in keys):
+            return name
+    return None
+
 
 class EngineError(Exception):
     pass

@@ -93,6 +93,8 @@ class Scheduler(threading.Thread):
                 else:
                     runs += 1
                     per_batch[bkey] = per_batch.get(bkey, 0) + 1
+            elif st == "running" and run.get("origin") == "agent":
+                pass
             elif st == "running":
                 if runner.pid_alive(run.get("pid")):
                     runs += 1
@@ -138,7 +140,7 @@ class App:
 
     def health(self) -> dict[str, Any]:
         b = self.bridge.health() if self.bridge else {"extension": False}
-        return {**b, "bridge": self.bridge is not None, "harness": engine.harness_info(),
+        return {**b, "root": str(config.root()), "bridge": self.bridge is not None, "harness": engine.harness_info(),
                 "extension_expected": _extension_version()}
 
     def state(self) -> dict[str, Any]:
@@ -452,7 +454,8 @@ def supervise(open_browser: bool = False) -> None:
     config.ensure_home()
     pid_file = config.home() / "serve.pid"
     pid_file.write_text(str(os.getpid()))
-    env = dict(os.environ, PYTHONPATH=str(config.REPO))
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT),
+               MIMIC_PORT=str(config.PANEL_PORT))
     stopping = {"now": False}
     child: dict[str, subprocess.Popen | None] = {"p": None}
 
@@ -532,10 +535,14 @@ def serve(open_browser: bool = False, child: bool = False) -> None:
     except OSError as e:
         from mimic.bridge import health
 
-        if health(1):
+        h = health(1)
+        if h and h.get("root") in (None, str(config.root())):
             print(f"Mimic уже запущен: {config.panel_url()}", flush=True)
             sys.exit(0)
-        sys.exit(f"мост: порт {config.BRIDGE_PORT} занят другой программой ({e}); задайте MIMIC_BRIDGE_PORT")
+        if h:
+            sys.exit(f"порт {config.BRIDGE_PORT} занят Mimic из папки {h.get('root')}; запустите `bin/mimic up` — "
+                     "эта копия возьмёт свободные порты")
+        sys.exit(f"мост: порт {config.BRIDGE_PORT} занят другой программой ({e}); запустите `bin/mimic up`")
     app = App(state)
     app.scheduler.start()
     try:

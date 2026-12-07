@@ -32,7 +32,9 @@
   button.small { padding: 1px 8px; font-size: 11px; }
   .row { display: flex; gap: 8px; align-items: center; }
   details summary { cursor: pointer; color: var(--muted); font-size: 12px; }
-  input { font: inherit; width: 90px; padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
+  .copy { display: flex; align-items: center; gap: 6px; }
+  .copy .name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .copy .home { color: var(--muted); font-size: 11px; }
 </style>
 </head>
 <body>
@@ -43,11 +45,9 @@
   <main>
     <div class="row"><button class="primary" id="panel">Открыть панель</button><button id="clear">Очистить</button></div>
     <div id="runs"><p class="hint">Запусков пока не было.</p></div>
-    <details>
-      <summary>Настройки</summary>
-      <div class="row" style="margin-top:8px">
-        <span>Порт моста</span><input id="port" type="number" min="1024" max="65535"><button id="save">Сохранить</button>
-      </div>
+    <details id="copies-box">
+      <summary id="copies-title">Копии Mimic</summary>
+      <div id="copies" style="margin-top:8px; display:flex; flex-direction:column; gap:6px"></div>
     </details>
   </main>
   <script src="popup.js"></script>

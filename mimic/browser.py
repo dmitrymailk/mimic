@@ -250,6 +250,13 @@ def parse_viewport(spec: str | None) -> tuple[int, int] | None:
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
+def group_name() -> str:
+    from mimic import config
+
+    name = config.root().name
+    return GROUP if name.lower() == "mimic" else f"{GROUP} · {name}"
+
+
 class Tab:
     def __init__(self, tab_id: int, device: str = "") -> None:
         self.id = int(tab_id)
@@ -259,7 +266,7 @@ class Tab:
 
     @classmethod
     def open(cls, url: str, *, background: bool = True, viewport: str | None = None, device: str = "") -> "Tab":
-        r = call("open", url="about:blank", background=background, group=GROUP if background else None, timeout=40)
+        r = call("open", url="about:blank", background=background, group=group_name() if background else None, timeout=40)
         tab = cls(r["id"], device)
         call("noThrottle", tabId=tab.id, timeout=30)
         size = parse_viewport(viewport)

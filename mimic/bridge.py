@@ -44,7 +44,10 @@ def extension_build() -> str | None:
 
 
 class BridgeState:
-    def __init__(self) -> None:
+    def __init__(self, port: int = 0) -> None:
+        self.port = port
+        self.root = str(config.root())
+        self.owner_home: str | None = None
         self.commands: queue.Queue[dict[str, Any]] = queue.Queue()
         self.pending: dict[int, dict[str, Any]] = {}
         self.cancelled: set[int] = set()
@@ -55,17 +58,27 @@ class BridgeState:
         self.owner_version: str | None = None
         self.owner_build: str | None = None
         self.reload_sent: set[tuple[str, str]] = set()
+        self.legacy_sent: dict[str, float] = {}
         self.others: dict[str, float] = {}
+        self.others_info: dict[str, dict[str, Any]] = {}
 
-    def claim(self, instance: str, version: str | None) -> bool:
+    def claim(self, instance: str, version: str | None, home: str | None = None) -> bool:
+        from urllib.parse import unquote
+
         now = time.time()
+        home_root = unquote(home) if home and not home.isdigit() else None
         with self.lock:
-            if self.owner in (None, instance) or now - self.owner_seen > OWNER_TTL:
-                if self.owner != instance:
-                    self.others.pop(instance, None)
+            stale = self.owner is None or now - self.owner_seen > OWNER_TTL
+            takeover = home_root == self.root and self.owner_home != self.root
+            if self.owner == instance or stale or takeover:
+                if self.owner not in (None, instance) and not stale:
+                    self.others[self.owner] = now
+                self.others.pop(instance, None)
                 self.owner, self.owner_seen, self.owner_version = instance, now, version
+                self.owner_home = home_root
                 return True
             self.others[instance] = now
+            self.others_info[instance] = {"version": version, "home": home_root}
             return False
 
     def touch(self, instance: str) -> None:
@@ -73,13 +86,25 @@ class BridgeState:
             if self.owner == instance:
                 self.owner_seen = time.time()
 
+    def guest(self) -> bool:
+        return bool(self.owner_home and self.owner_home != self.root)
+
     def needs_reload(self, instance: str, build: str | None) -> bool:
         disk = extension_build()
         with self.lock:
             self.owner_build = build
-            if not build or not disk or build == disk or (instance, disk) in self.reload_sent:
+            if self.guest() or not build or not disk or build == disk or (instance, disk) in self.reload_sent:
                 return False
             self.reload_sent.add((instance, disk))
+            return True
+
+    def legacy_reload(self, instance: str, build: str | None) -> bool:
+        disk = extension_build()
+        now = time.time()
+        with self.lock:
+            if not disk or build == disk or now - self.legacy_sent.get(instance, 0) < 300:
+                return False
+            self.legacy_sent[instance] = now
             return True
 
     def connected(self) -> bool:
@@ -90,13 +115,19 @@ class BridgeState:
         others = sum(1 for t in self.others.values() if now - t < OWNER_TTL)
         return {
             "panel": config.panel_url() + "/",
+            "root": str(config.root()),
             "extension": self.connected(),
             "version": self.owner_version if self.connected() else None,
             "last_seen": round(now - self.owner_seen, 1) if self.owner else None,
             "other_browsers": others,
+            "others": [{**self.others_info.get(k, {}), "age": round(now - t, 1)}
+                       for k, t in self.others.items() if now - t < OWNER_TTL],
             "build": self.owner_build if self.connected() else None,
             "disk_build": extension_build(),
-            "outdated": bool(self.connected() and self.owner_build and self.owner_build != extension_build()),
+            "guest": self.connected() and self.guest(),
+            "home": self.owner_home if self.connected() else None,
+            "outdated": bool(self.connected() and not self.guest() and self.owner_build
+                             and self.owner_build != extension_build()),
         }
 
     def submit(self, action: str, args: dict[str, Any], timeout: float) -> dict[str, Any]:
@@ -213,8 +244,13 @@ def _handler(state: BridgeState, token: str, port: int):
                     self._send(404, {"error": "not found"})
                 return
             instance = self.headers["X-Mimic-Instance"]
-            if not state.claim(instance, self.headers.get("X-Mimic-Version")):
-                self._send(409, {"error": "busy", "detail": "мост уже обслуживает другой браузер"})
+            home = self.headers.get("X-Mimic-Home")
+            if not state.claim(instance, self.headers.get("X-Mimic-Version"), home):
+                state.others_info.setdefault(instance, {})["build"] = self.headers.get("X-Mimic-Build")
+                if not home and state.legacy_reload(instance, self.headers.get("X-Mimic-Build")):
+                    self._send(200, {"id": 0, "action": "reloadExtension", "args": {}})
+                    return
+                self._send(409, {"error": "busy", "detail": "мост уже обслуживает другое расширение Mimic"})
                 return
             if state.needs_reload(instance, self.headers.get("X-Mimic-Build")):
                 self._send(200, {"id": 0, "action": "reloadExtension", "args": {}})
@@ -261,7 +297,7 @@ def _handler(state: BridgeState, token: str, port: int):
 
 def start_bridge(port: int | None = None) -> tuple[ThreadingHTTPServer, BridgeState]:
     port = port or config.BRIDGE_PORT
-    state = BridgeState()
+    state = BridgeState(port)
     server = ThreadingHTTPServer((config.HOST, port), _handler(state, config.bridge_token(), port))
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, name="mimic-bridge", daemon=True).start()

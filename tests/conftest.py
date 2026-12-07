@@ -45,6 +45,7 @@ def home(tmp_path, monkeypatch) -> Path:
     monkeypatch.setattr(config, "PANEL_PORT", pport)
     monkeypatch.setenv("MIMIC_BRIDGE_PORT", str(bport))
     monkeypatch.setenv("MIMIC_PORT", str(pport))
+    monkeypatch.setattr(config, "extension_port_path", lambda: root / "extension-port.json")
     config.ensure_home()
     return root
 
@@ -105,7 +106,7 @@ def page_handler(state: dict[str, Any] | None = None) -> Callable[[str, dict[str
             state["dialog"] = None
             return "ok"
         if action == "tabs":
-            return [{"id": 77, "url": "http://example.test/"}]
+            return [{"id": 77, "url": "http://example.test/", "group": "Mimic · project"}, {"id": 5, "url": "https://private.example/", "group": None}]
         if action == "screenshot":
             return png_b64()
         if action in ("click", "key"):

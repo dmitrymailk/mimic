@@ -500,6 +500,9 @@ def _echo_line(ev: dict[str, Any]) -> str:
 
 def request_stop(run_id: str) -> str:
     run = load(run_id)
+    if run.get("origin") == "agent" and run["status"] == "running":
+        update(run_id, status="stopped", error="остановлен из панели", finished=now_iso())
+        return "stopped"
     if run["status"] in ("queued", "starting") and not pid_alive(run.get("pid")):
         update(run_id, status="stopped", error="остановлен до старта", finished=now_iso())
         return "stopped"

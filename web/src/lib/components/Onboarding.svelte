@@ -5,7 +5,7 @@
 	const d = $derived(app.data);
 	const h = $derived(d.health);
 	const outdated = $derived(h.extension && h.version && h.extension_expected && h.version !== h.extension_expected);
-	const show = $derived(!h.extension || !!d.engine.error || !!d.config.error || outdated || h.other_browsers > 0);
+	const show = $derived(!h.extension || !!d.engine.error || !!d.config.error || outdated);
 </script>
 
 {#if show}
@@ -25,9 +25,6 @@
 			{#if outdated}
 				<li>Расширение устарело (v{h.version}, в папке v{h.extension_expected}).
 					<button class="btn ml-1" onclick={reloadExtension}>Перезагрузить расширение</button></li>
-			{/if}
-			{#if h.other_browsers > 0}
-				<li>Mimic подключён ещё в {h.other_browsers} браузере — оставьте расширение в одном: команды обслуживает тот, что подключился первым.</li>
 			{/if}
 			{#if d.config.error}
 				<li><b>Настройки:</b> {d.config.error}</li>

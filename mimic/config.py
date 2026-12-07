@@ -12,8 +12,8 @@ EXTENSION_DIR = REPO / "extension"
 WEB_DIST = REPO / "web" / "dist"
 EXAMPLES = REPO / "examples"
 
-BRIDGE_PORT = int(os.environ.get("MIMIC_BRIDGE_PORT") or 17365)
-PANEL_PORT = int(os.environ.get("MIMIC_PORT") or 17366)
+DEFAULT_BRIDGE_PORT = 17365
+DEFAULT_PANEL_PORT = 17366
 HOST = "127.0.0.1"
 
 PROVIDERS: dict[str, dict[str, Any]] = {
@@ -99,6 +99,85 @@ def secrets_path() -> Path:
 
 def token_path() -> Path:
     return home() / "bridge.token"
+
+
+def ports_path() -> Path:
+    return home() / "ports.json"
+
+
+def extension_port_path() -> Path:
+    return EXTENSION_DIR / "port.json"
+
+
+def _saved_ports() -> tuple[int, int] | None:
+    try:
+        data = json.loads(ports_path().read_text())
+        return int(data["bridge"]), int(data["panel"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def _initial_ports() -> tuple[int, int]:
+    saved = _saved_ports() or (DEFAULT_BRIDGE_PORT, DEFAULT_PANEL_PORT)
+    bridge = int(os.environ.get("MIMIC_BRIDGE_PORT") or saved[0])
+    panel = int(os.environ.get("MIMIC_PORT") or saved[1])
+    return bridge, panel
+
+
+BRIDGE_PORT, PANEL_PORT = _initial_ports()
+
+
+def port_owner(port: int) -> str | None:
+    import socket
+    import urllib.request
+
+    with socket.socket() as s:
+        s.settimeout(0.5)
+        if s.connect_ex((HOST, port)) != 0:
+            return None
+    for path in ("/health", "/api/health"):
+        try:
+            with urllib.request.urlopen(f"http://{HOST}:{port}{path}", timeout=2) as r:
+                data = json.loads(r.read())
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict) and data.get("root"):
+            return str(data["root"])
+    return "?"
+
+
+def _ours(port: int) -> bool:
+    owner = port_owner(port)
+    return owner is None or owner == str(root())
+
+
+def ensure_ports() -> tuple[int, int, str | None]:
+    global BRIDGE_PORT, PANEL_PORT
+    if os.environ.get("MIMIC_BRIDGE_PORT") or os.environ.get("MIMIC_PORT"):
+        return BRIDGE_PORT, PANEL_PORT, None
+    saved = _saved_ports()
+    first = saved or (DEFAULT_BRIDGE_PORT, DEFAULT_PANEL_PORT)
+    moved = None
+    pair = first
+    if not (_ours(first[0]) and _ours(first[1])):
+        busy = next((o for o in (port_owner(first[0]), port_owner(first[1])) if o), "?")
+        moved = busy
+        pair = next(((b, b + 1) for b in range(DEFAULT_BRIDGE_PORT + 2, DEFAULT_BRIDGE_PORT + 200, 2)
+                     if port_owner(b) is None and port_owner(b + 1) is None), None)
+        if pair is None:
+            raise OSError("нет свободных портов для Mimic в диапазоне 17365–17565")
+    if pair != saved:
+        ensure_home()
+        ports_path().write_text(json.dumps({"bridge": pair[0], "panel": pair[1]}))
+    want = {"bridge": pair[0], "root": str(root())}
+    try:
+        cur = json.loads(extension_port_path().read_text())
+    except (OSError, ValueError):
+        cur = None
+    if cur != want:
+        extension_port_path().write_text(json.dumps(want, ensure_ascii=False) + "\n")
+    BRIDGE_PORT, PANEL_PORT = pair
+    return pair[0], pair[1], moved
 
 
 def panel_url() -> str:
@@ -270,6 +349,31 @@ def save_settings(changes: dict[str, Any]) -> dict[str, Any]:
         tmp.replace(settings_path())
         legacy_settings_path().unlink(missing_ok=True)
     return load_settings()
+
+
+def set_local(key: str, value: Any, note: str = "") -> None:
+    import re
+
+    with _lock:
+        ensure_home()
+        path = local_settings_path()
+        text = path.read_text(encoding="utf-8") if path.exists() else ""
+        line = f"{key}: {_yaml_value(value)}" + (f"   # {note}" if note else "")
+        lines = text.splitlines()
+        for i, current in enumerate(lines):
+            if re.match(rf"^{re.escape(key)}\s*:", current):
+                lines[i] = line
+                break
+        else:
+            lines.append(line)
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def local_value(key: str) -> Any:
+    try:
+        return _flat(local_settings_path()).get(key)
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def load_secrets() -> dict[str, str]:

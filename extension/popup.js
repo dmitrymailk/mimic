@@ -34,17 +34,24 @@ function render() {
   }
 }
 
-async function panelUrl() {
-  try {
-    const r = await fetch(`http://127.0.0.1:${port}/health`, { cache: "no-store" });
-    const j = await r.json();
-    if (j.panel) return j.panel;
-  } catch (e) {}
-  return `http://127.0.0.1:${port + 1}/`;
+const folder = (root) => String(root || "").split("/").filter(Boolean).pop() || "Mimic";
+
+function renderCopies() {
+  const copies = state.bridge?.copies || [];
+  $("copies-title").textContent = `Копии Mimic на этом компьютере · ${copies.length}`;
+  $("copies").innerHTML = copies.length
+    ? copies.map((c, i) => `<div class="copy"><span class="dot ${esc(c.state)}"></span>
+        <span class="name" title="${esc(c.root || "")}">${esc(folder(c.root))}</span>
+        ${c.home ? '<span class="home">своя</span>' : ""}
+        <button class="small open-copy" data-i="${i}">панель</button></div>`).join("")
+    : '<p class="hint">Mimic не запущен: bin/mimic up в папке проекта.</p>';
+  for (const el of document.querySelectorAll(".open-copy")) {
+    el.addEventListener("click", () => openPanel(copies[Number(el.dataset.i)]?.panel));
+  }
 }
 
-$("panel").addEventListener("click", async () => {
-  const url = await panelUrl();
+async function openPanel(url) {
+  url = url || (state.bridge?.copies || []).find((c) => c.home)?.panel || `http://127.0.0.1:${port + 1}/`;
   const [tab] = await chrome.tabs.query({ url: url.replace(/\/?$/, "/*") });
   if (tab) {
     await chrome.tabs.update(tab.id, { active: true });
@@ -53,27 +60,23 @@ $("panel").addEventListener("click", async () => {
     await chrome.tabs.create({ url });
   }
   window.close();
-});
-$("clear").addEventListener("click", () => chrome.runtime.sendMessage("clear"));
-$("save").addEventListener("click", async () => {
-  const v = Number($("port").value);
-  if (v >= 1024 && v <= 65535) await chrome.storage.local.set({ bridgePort: v });
-});
+}
 
-chrome.storage.local.get("bridgePort").then((s) => {
-  port = Number(s.bridgePort) || DEFAULT_PORT;
-  $("port").value = port;
-});
+$("panel").addEventListener("click", () => openPanel());
+$("clear").addEventListener("click", () => chrome.runtime.sendMessage("clear"));
+
 chrome.storage.session.get(["runs", "bridge"]).then((s) => {
   state = { runs: s.runs || {}, bridge: s.bridge || null };
+  port = Number(state.bridge?.port) || DEFAULT_PORT;
   render();
+  renderCopies();
 });
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.bridgePort) port = Number(changes.bridgePort.newValue) || DEFAULT_PORT;
   if (area !== "session") return;
   if (changes.runs) state.runs = changes.runs.newValue || {};
   if (changes.bridge) state.bridge = changes.bridge.newValue || null;
   render();
+  renderCopies();
 });
 setInterval(render, 5000);
 chrome.runtime.sendMessage("wake").catch(() => {});

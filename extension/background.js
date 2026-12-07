@@ -3,7 +3,11 @@ const DEFAULT_PORT = 17365;
 const MAX_BUF = 500;
 const GROUP_COLOR = "purple";
 
-let port = DEFAULT_PORT;
+const SCAN_FROM = 17365;
+const SCAN_TO = 17404;
+let homePort = DEFAULT_PORT;
+let homeRoot = "";
+const bridges = new Map();
 let instance = null;
 let bridgeState = "off";
 
@@ -18,10 +22,12 @@ const popups = new Map();
 const captures = new Map();
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const server = () => `http://127.0.0.1:${port}`;
+const base = (p) => `http://127.0.0.1:${p}`;
 const BUILD_FILES = ["manifest.json", "background.js", "popup.html", "popup.js"];
 let build = "";
-const bridgeHeaders = () => ({ "X-Mimic": "ext", "X-Mimic-Instance": instance, "X-Mimic-Version": VERSION, "X-Mimic-Build": build });
+const bridgeHeaders = () => ({ "X-Mimic": "ext", "X-Mimic-Instance": instance, "X-Mimic-Version": VERSION, "X-Mimic-Build": build,
+  "X-Mimic-Home": encodeURIComponent(homeRoot) });
+const isHome = (b) => (homeRoot && b.root ? b.root === homeRoot : b.port === homePort);
 
 async function computeBuild() {
   const enc = new TextEncoder();
@@ -37,9 +43,22 @@ async function computeBuild() {
   return [...h].map((b) => b.toString(16).padStart(2, "0")).join("").slice(0, 16);
 }
 
+async function homeFile() {
+  try {
+    const r = await fetch(chrome.runtime.getURL("port.json"), { cache: "no-store" });
+    if (!r.ok) return {};
+    const j = await r.json();
+    return { port: Number(j.bridge) || 0, root: String(j.root || "") };
+  } catch (e) {
+    return {};
+  }
+}
+
 async function loadConfig() {
   const s = await chrome.storage.local.get(["bridgePort", "instance"]);
-  port = Number(s.bridgePort) || DEFAULT_PORT;
+  const home = await homeFile();
+  homePort = home.port || Number(s.bridgePort) || DEFAULT_PORT;
+  homeRoot = home.root || "";
   instance = s.instance || crypto.randomUUID();
   if (!s.instance) await chrome.storage.local.set({ instance });
   if (!build) {
@@ -452,12 +471,19 @@ async function loadRuns() {
   return runsState;
 }
 
-function setBridge(state) {
-  if (state !== bridgeState) {
-    bridgeState = state;
-    chrome.storage.session.set({ bridge: { state, at: Date.now(), port } });
-  }
+function publish() {
+  const list = [...bridges.values()];
+  bridgeState = list.some((b) => b.state === "on") ? "on" : list.some((b) => b.state === "busy") ? "busy" : "off";
+  chrome.storage.session.set({ bridge: { state: bridgeState, at: Date.now(), port: homePort,
+    copies: list.map((b) => ({ port: b.port, state: b.state, root: b.root, panel: b.panel, home: isHome(b) })) } });
   paintBadge();
+}
+
+function setState(b, state) {
+  if (b.state !== state) {
+    b.state = state;
+    publish();
+  }
 }
 
 function paintBadge() {
@@ -498,7 +524,10 @@ const handlers = {
   status: setStatus,
   reloadExtension: async () => {
     stopping = true;
-    setTimeout(() => { pollAbort?.abort(); chrome.runtime.reload(); }, 200);
+    setTimeout(() => {
+      for (const b of bridges.values()) b.abort?.abort();
+      chrome.runtime.reload();
+    }, 200);
     return "reloading";
   },
   tabs: async () => {
@@ -773,59 +802,109 @@ async function run(cmd) {
   }
 }
 
-let polling = false;
 let stopping = false;
-let pollAbort = null;
-async function pollLoop() {
-  if (polling) return;
-  polling = true;
-  await loadConfig();
-  await loadRuns();
-  while (!stopping) {
+
+async function probe(p) {
+  const ac = new AbortController();
+  const timer = setTimeout(() => ac.abort(), 800);
+  try {
+    const r = await fetch(`${base(p)}/health`, { cache: "no-store", signal: ac.signal });
+    if (!r.ok) return null;
+    const j = await r.json();
+    return j && typeof j === "object" && "panel" in j ? j : null;
+  } catch (e) {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function post(b, res) {
+  fetch(`${base(b.port)}/result`, { method: "POST", headers: { ...bridgeHeaders(), "Content-Type": "application/json" },
+    body: JSON.stringify(res) }).catch(() => {});
+}
+
+async function pollBridge(b) {
+  while (!stopping && bridges.get(b.port) === b) {
     try {
-      pollAbort = new AbortController();
-      const r = await fetch(`${server()}/poll`, { cache: "no-store", signal: pollAbort.signal, headers: bridgeHeaders() });
+      b.abort = new AbortController();
+      const r = await fetch(`${base(b.port)}/poll`, { cache: "no-store", signal: b.abort.signal, headers: bridgeHeaders() });
+      b.misses = 0;
       if (r.status === 409) {
-        setBridge("busy");
+        setState(b, "busy");
         await sleep(10000);
         continue;
       }
       if (r.status !== 200 && r.status !== 204) {
-        setBridge("off");
+        setState(b, "off");
         await sleep(3000);
         continue;
       }
-      setBridge("on");
+      setState(b, "on");
       if (r.status === 204) continue;
       const cmd = await r.json();
-      run(cmd).then((res) =>
-        fetch(`${server()}/result`, { method: "POST", headers: { ...bridgeHeaders(), "Content-Type": "application/json" },
-          body: JSON.stringify(res) }).catch(() => {}));
+      if (cmd.action === "reloadExtension" && !isHome(b)) {
+        post(b, { id: cmd.id, ok: true, result: "ignored: extension belongs to another Mimic copy" });
+        continue;
+      }
+      run(cmd).then((res) => post(b, res));
     } catch (e) {
-      setBridge("off");
+      setState(b, "off");
+      b.misses = (b.misses || 0) + 1;
+      if (!isHome(b) && b.misses >= 3) {
+        bridges.delete(b.port);
+        publish();
+        return;
+      }
       await sleep(2000);
     }
   }
-  polling = false;
+}
+
+function track(p, h) {
+  const known = bridges.get(p);
+  if (known) {
+    if (h) Object.assign(known, { root: h.root || known.root, panel: h.panel || known.panel });
+    return;
+  }
+  const b = { port: p, state: "off", root: h?.root || null, panel: h?.panel || null, abort: null, misses: 0 };
+  bridges.set(p, b);
+  pollBridge(b);
+}
+
+let discovering = false;
+async function discover() {
+  if (discovering || stopping) return;
+  discovering = true;
+  try {
+    await loadConfig();
+    await loadRuns();
+    const ports = [];
+    for (let p = SCAN_FROM; p <= SCAN_TO; p++) ports.push(p);
+    if (!ports.includes(homePort)) ports.push(homePort);
+    const found = await Promise.all(ports.map(async (p) => [p, await probe(p)]));
+    for (const [p, h] of found) if (h) track(p, h);
+    track(homePort, null);
+  } finally {
+    discovering = false;
+  }
+  publish();
 }
 
 chrome.storage.onChanged.addListener((changes, area) => {
-  if (area === "local" && changes.bridgePort) {
-    port = Number(changes.bridgePort.newValue) || DEFAULT_PORT;
-    pollAbort?.abort();
-  }
+  if (area === "local" && changes.bridgePort) discover();
 });
 
 chrome.alarms.create("keepalive", { periodInMinutes: 0.5 });
-chrome.alarms.onAlarm.addListener(() => pollLoop());
-chrome.runtime.onStartup.addListener(() => pollLoop());
-chrome.runtime.onInstalled.addListener(() => pollLoop());
+chrome.alarms.onAlarm.addListener(() => discover());
+chrome.runtime.onStartup.addListener(() => discover());
+chrome.runtime.onInstalled.addListener(() => discover());
 chrome.runtime.onMessage.addListener((m, _sender, reply) => {
-  if (m === "wake") pollLoop();
+  if (m === "wake") discover();
   if (m === "clear") {
     runsState = {};
     chrome.storage.session.set({ runs: {} }).then(() => (paintBadge(), reply("ok")));
     return true;
   }
 });
-pollLoop();
+discover();

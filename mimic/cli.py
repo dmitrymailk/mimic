@@ -19,9 +19,17 @@ from mimic.bridge import BridgeError, call, health
 def _panel_up(timeout: float = 2) -> bool:
     try:
         with urllib.request.urlopen(config.panel_url() + "/api/health", timeout=timeout) as r:
-            return r.status == 200
-    except OSError:
+            data = json.loads(r.read())
+    except (OSError, ValueError):
         return False
+    return isinstance(data, dict) and data.get("root") in (None, str(config.root()))
+
+
+def _ports(verbose: bool = True) -> None:
+    bridge, panel, moved = config.ensure_ports()
+    if moved and verbose:
+        print(f"Порты {config.DEFAULT_BRIDGE_PORT}/{config.DEFAULT_PANEL_PORT} заняты Mimic из {moved} — у этой копии свои: "
+              f"мост {bridge}, панель {panel}. В Chrome загрузите расширение из {config.EXTENSION_DIR}.")
 
 
 def _wait_up(seconds: float) -> bool:
@@ -36,6 +44,8 @@ def _wait_up(seconds: float) -> bool:
 def cmd_serve(a: argparse.Namespace) -> int:
     from mimic.server import serve, supervise
 
+    if not a.child:
+        _ports()
     if a.child or a.no_reload:
         serve(open_browser=a.open, child=a.child)
     else:
@@ -44,6 +54,7 @@ def cmd_serve(a: argparse.Namespace) -> int:
 
 
 def cmd_up(a: argparse.Namespace) -> int:
+    _ports()
     if _panel_up():
         print(f"Mimic уже запущен: {config.panel_url()}")
     else:
@@ -108,7 +119,8 @@ def cmd_status(a: argparse.Namespace) -> int:
     ext = f"подключено (v{s['extension_version']})" if s["extension"] else f"не подключено — загрузите {s['extension_dir']}"
     print(f"  {ok(s['extension'])} расширение   {ext}")
     if s["other_browsers"]:
-        print(f"    ! ещё браузеров с Mimic: {s['other_browsers']} — оставьте расширение в одном")
+        print(f"    · ещё расширений Mimic стучится сюда: {s['other_browsers']} — этот мост обслуживает другое "
+              "(лишние можно удалить в chrome://extensions)")
     c = s["harness"]
     print(f"  {ok(c['path'])} агент        {c['title']}" + (f" {c['version']}" if c.get("version") else "")
           + (f" ({c['path']})" if c["path"] else " — не найден"))
@@ -150,8 +162,22 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     return 1
 
 
+def _adopt_harness() -> None:
+    found = engine.detect_harness()
+    if not found or os.environ.get("MIMIC_HARNESS") or config.local_value("harness"):
+        return
+    settings = config.load_settings()
+    if settings["harness_command"] or settings["harness"] == found:
+        return
+    config.set_local("harness", found, "агент-CLI этой копии — определён при установке")
+    print(f"Агент: {engine.HARNESSES[found]['title']} — кейсы и судья пойдут через него "
+          f"(harness: {found} в {config.local_settings_path()})")
+
+
 def cmd_setup(a: argparse.Namespace) -> int:
     config.ensure_home()
+    _ports()
+    _adopt_harness()
     config.tools_dir().mkdir(exist_ok=True)
     config.cases_dir().mkdir(exist_ok=True)
     config.bridge_token()
@@ -339,11 +365,22 @@ def cmd_verdict(a: argparse.Namespace) -> int:
 
 
 def cmd_finish(a: argparse.Namespace) -> int:
-    if not os.environ.get("MIMIC_RUN_DIR") or os.environ.get("MIMIC_ROLE") == "judge":
-        raise SystemExit("finish — только внутри запуска кейса")
+    from mimic import live
+
+    if os.environ.get("MIMIC_ROLE") == "judge":
+        raise SystemExit("судья заканчивает вердиктом: mimic verdict")
+    if not os.environ.get("MIMIC_RUN_DIR"):
+        rid = live.current()
+        if not rid:
+            raise SystemExit("нет начатой проверки: начни с bin/mimic browser open <url>")
+        os.environ["MIMIC_RUN_DIR"] = str(runner.run_dir(rid))
+        os.environ["MIMIC_START_URL"] = ""
     from mimic import mcp_server
 
     print(mcp_server.tool_finish(a.status, a.summary, a.issue or ""))
+    rid = Path(os.environ["MIMIC_RUN_DIR"]).name
+    if (runner.read_json(runner.run_dir(rid) / "run.json") or {}).get("origin") == "agent":
+        print(f"Панель: {config.panel_url()}/#/run/{rid}")
     return 0
 
 
@@ -352,8 +389,31 @@ def _browser_state() -> Path:
     return Path(run) / "tab.json" if run else config.home() / "browser.json"
 
 
+def _live_session(a: argparse.Namespace) -> str | None:
+    from mimic import live
+
+    rid = live.current()
+    if a.action == "open":
+        if not a.rest:
+            raise SystemExit("open: нужен адрес")
+        if a.new or a.case or a.title or not rid:
+            rid = live.start(a.rest[0], case_id=a.case, title=a.title, label=a.label, device=a.device or "")
+            print(f"Запись проверки: запуск {rid} — каждый шаг попадёт в панель. Закончить: bin/mimic finish …")
+    elif not rid and a.action not in ("tabs", "downloads"):
+        raise SystemExit("нет начатой проверки: начни с bin/mimic browser open <url> — тогда шаги запишутся")
+    if rid:
+        run = runner.load(rid)
+        os.environ["MIMIC_RUN_DIR"] = str(runner.run_dir(rid))
+        os.environ["MIMIC_START_URL"] = ""
+        if run["case"].get("device"):
+            os.environ.setdefault("MIMIC_DEVICE", run["case"]["device"])
+    return rid
+
+
 def cmd_browser(a: argparse.Namespace) -> int:
     os.environ.setdefault("MIMIC_BACKGROUND", "1")
+    if not os.environ.get("MIMIC_RUN_DIR"):
+        _live_session(a)
     from mcp.server.mcpserver.exceptions import ToolError
 
     from mimic import mcp_server as m
@@ -426,6 +486,12 @@ def _browser_action(m: Any, a: argparse.Namespace) -> str:
         if not st.get("shot"):
             return m._step_caption(st) + "\nСкриншота у этого шага нет."
         return m._step_caption(st) + f"\nСкриншот: {m.JUDGE_RUN / st['shot']}"
+    if act == "tabs":
+        return m.tool_tabs()
+    if act == "switch":
+        return m.tool_switch_tab(" ".join(rest))
+    if act == "downloads":
+        return m.tool_downloads(float(rest[0]) if rest else 30)
     if act == "close":
         if m.SESSION.tab is None:
             state = runner.read_json(_browser_state()) or {}
@@ -525,14 +591,19 @@ def main(argv: list[str] | None = None) -> int:
     s.set_defaults(fn=cmd_finish)
     s = sub.add_parser("browser", help="браузер Mimic из терминала: open, snapshot, click, type, screenshot, close…")
     s.add_argument("action", choices=["open", "snapshot", "click", "type", "press", "select", "scroll", "upload", "wait",
-                                      "navigate", "back", "dialog", "screenshot", "js", "use-tool", "step-shot",
-                                      "step-page", "close"])
+                                      "navigate", "back", "dialog", "screenshot", "js", "use-tool", "tabs", "switch",
+                                      "downloads", "step-shot", "step-page", "close"])
     s.add_argument("rest", nargs="*")
     s.add_argument("--submit", action="store_true", help="type: нажать Enter после ввода")
     s.add_argument("--what", help="что это за элемент — для отчёта")
     s.add_argument("--ref", type=int, help="scroll: до элемента")
     s.add_argument("--seconds", type=float, help="wait: сколько ждать")
     s.add_argument("--text", help="dialog: ответ для prompt")
+    s.add_argument("--new", action="store_true", help="open: начать новую записываемую проверку")
+    s.add_argument("--case", help="open: проверка по кейсу cases/<id>.yaml")
+    s.add_argument("--title", help="open: название проверки в панели")
+    s.add_argument("--label", help="open: метка запуска")
+    s.add_argument("--device", choices=["mobile", "desktop"], help="open: как телефон")
     s.set_defaults(fn=cmd_browser)
     s = sub.add_parser("bridge", help="сырая команда расширению: mimic bridge tabs")
     s.add_argument("action")
