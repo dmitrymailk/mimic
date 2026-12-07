@@ -17,7 +17,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 
 from mimic import toolbox
 from mimic.bridge import BridgeError, call
-from mimic.browser import ActionError, Tab, describe, save_shot
+from mimic.browser import ActionError, Tab, describe, dialog_shot, save_shot
 
 INSTRUCTIONS = (
     "Инструменты Mimic управляют настоящей вкладкой браузера человека через расширение Mimic. "
@@ -71,6 +71,7 @@ class Recorder:
         (run_dir / "pages").mkdir(parents=True, exist_ok=True)
         self.steps = run_dir / "steps.jsonl"
         self.n = sum(1 for _ in self.steps.open()) if self.steps.exists() else 0
+        self.last_png: bytes | None = None
         self.t0 = time.time()
         self.run_id = run_dir.name
         try:
@@ -79,13 +80,22 @@ class Recorder:
             self.title = self.run_id
 
     def record(self, tab: Tab | None, action: str, caption: str, args: dict[str, Any], *,
-               snap: dict[str, Any] | None = None, error: str | None = None) -> int:
+               snap: dict[str, Any] | None = None, error: str | None = None, dialog: dict[str, Any] | None = None) -> int:
         self.n += 1
         n = self.n
         shot = thumb = None
-        if tab is not None:
+        if dialog is not None:
             try:
-                full, small = save_shot(tab.screenshot(), self.dir / "steps" / f"{n:03d}")
+                full, small = save_shot(dialog_shot(self.last_png, dialog), self.dir / "steps" / f"{n:03d}")
+                shot = full.relative_to(self.dir).as_posix()
+                thumb = small.relative_to(self.dir).as_posix() if small else shot
+            except (OSError, ValueError):
+                pass
+        elif tab is not None:
+            try:
+                png = tab.screenshot()
+                self.last_png = png
+                full, small = save_shot(png, self.dir / "steps" / f"{n:03d}")
                 shot = full.relative_to(self.dir).as_posix()
                 thumb = small.relative_to(self.dir).as_posix() if small else shot
             except (BridgeError, OSError, ValueError) as e:
@@ -184,8 +194,8 @@ class Session:
                         "Ответь на него инструментом dialog (accept=true — OK, false — Отмена).")
                 n = None
                 if self.rec:
-                    n = self.rec.record(None, action, _caption(action, args.get("what", ""), args), args, error=error)
-                    self.rec.record(None, "dialog-open", f"Диалог: «{dialog.get('message', '')}»", {})
+                    caption = f"{_caption(action, args.get('what', ''), args)} → диалог «{dialog.get('message', '')}»"
+                    n = self.rec.record(None, action, caption, args, error=error, dialog=dialog)
                 return (f"Шаг {n}. " if n else "") + (f"Ошибка: {error}\n" if error else "") + text
             tab.settle()
             snap = None
@@ -226,7 +236,7 @@ Ref = Annotated[int, Field(description="номер элемента [ref] из �
 What = Annotated[str, Field(description="коротко, что это за элемент, — для отчёта, например «кнопка Войти»")]
 
 
-@server.tool(name="open", description="Открыть страницу. В прогоне кейса — перейти по адресу в той же вкладке.",
+@server.tool(name="open", description="Открыть страницу. В запуске кейса — перейти по адресу в той же вкладке.",
              structured_output=False)
 def tool_open(url: Annotated[str, Field(description="адрес http(s)://…")]) -> str:
     if not re.match(r"^https?://", url):
@@ -404,7 +414,7 @@ if SELF_TOOLS:
         return _run_code("run_js", {"what": what or "свой JavaScript", "code": code[:300]}, code, {})
 
     @server.tool(name="save_tool", description="Сохранить удачный JavaScript как свой инструмент Mimic — он будет доступен "
-                 "в следующих прогонах всех кейсов (через use_tool). Сохраняй то, что пригодится ещё: найти кнопку-надпись, "
+                 "в следующих запусках всех кейсов (через use_tool). Сохраняй то, что пригодится ещё: найти кнопку-надпись, "
                  "раскрыть меню, дождаться загрузки особого виджета.", structured_output=False)
     def tool_save_tool(name: Annotated[str, Field(description="имя: латиница в нижнем регистре и «_», напр. open_lang_menu")],
                        description: Annotated[str, Field(description="когда и зачем вызывать, что вернёт")],
@@ -429,7 +439,7 @@ if SELF_TOOLS:
 
 
 if SESSION.run_dir:
-    @server.tool(name="finish", description="Закончить прогон кейса и записать итог. Вызывается один раз в конце.",
+    @server.tool(name="finish", description="Закончить запуск кейса и записать итог. Вызывается один раз в конце.",
                  structured_output=False)
     def tool_finish(status: Annotated[Literal["passed", "failed", "blocked"], Field(
                         description="passed — ожидаемое видно; failed — приложение ведёт себя иначе; "

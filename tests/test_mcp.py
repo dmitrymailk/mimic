@@ -140,3 +140,32 @@ def test_agent_extends_itself(bridge, home):
         assert "JavaScript: посчитать подписи" in captions and any(c.startswith("Свой инструмент open_menu") for c in captions)
     finally:
         c.close()
+
+
+def test_dialog_step_gets_drawn_screenshot(bridge, home):
+    from PIL import Image
+
+    run_dir = config.runs_dir() / "20261207-130000-demo-dlg1"
+    run_dir.mkdir(parents=True)
+    (run_dir / "run.json").write_text(json.dumps({"id": run_dir.name, "case": {"title": "Демо"}}))
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent), MIMIC_RUN_DIR=str(run_dir),
+               MIMIC_START_URL="http://example.test/", MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    bridge.state["confirm_on_click"] = True
+    c = Client(env)
+    try:
+        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+        c.send("notifications/initialized", notify=True)
+        c.tool("snapshot")
+        out = c.tool("click", ref=1, what="кнопка Удалить")
+        assert "Удалить задачу?" in out["content"][0]["text"]
+        bridge.state["confirm_on_click"] = False
+        c.tool("dialog", accept=False)
+        assert bridge.state["answered"] is False
+        steps = [json.loads(x) for x in (run_dir / "steps.jsonl").read_text().splitlines()]
+        click = [s for s in steps if s["action"] == "click"]
+        assert len(click) == 1 and "диалог «Удалить задачу?»" in click[0]["caption"]
+        assert click[0]["shot"] and Image.open(run_dir / click[0]["shot"]).width > 0
+        assert not any(s["action"] == "dialog-open" for s in steps)
+        assert all(s["shot"] for s in steps)
+    finally:
+        c.close()

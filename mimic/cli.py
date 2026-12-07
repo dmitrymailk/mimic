@@ -111,7 +111,7 @@ def cmd_status(a: argparse.Namespace) -> int:
     c = s["claude"]
     print(f"  {ok(c['path'])} claude       {c['version'] or 'не найден'}" + (f" ({c['path']})" if c["path"] else ""))
     print(f"  {ok(not s['engine_error'])} модель       {s['engine']}" + (f" — {s['engine_error']}" if s["engine_error"] else ""))
-    print(f"  · кейсов {s['cases']}, прогонов {s['runs']}, данные {s['home']}")
+    print(f"  · кейсов {s['cases']}, запусков {s['runs']}, данные {s['home']}")
     return 0 if s["panel"] and s["extension"] and not s["engine_error"] else 1
 
 
@@ -181,7 +181,7 @@ def _resolve_cases(names: list[str]) -> list[dict[str, Any]]:
 def _print_result(run: dict[str, Any]) -> None:
     drv = run.get("driver") or {}
     print(f"\n== {run['case']['title']} · {run['id']}")
-    print(f"   прогон: {run['status']}" + (f" — {run['error']}" if run.get("error") else ""))
+    print(f"   запуск: {run['status']}" + (f" — {run['error']}" if run.get("error") else ""))
     if drv:
         print(f"   агент: {drv.get('status')} — {drv.get('summary')}")
     v = run.get("verdict") or {}
@@ -222,7 +222,7 @@ def _resolve_run(ref: str) -> str:
         return ref
     runs = runner.list_runs(limit=1, case_id=None if ref == "last" else ref)
     if not runs:
-        raise SystemExit(f"нет прогонов для «{ref}»")
+        raise SystemExit(f"нет запусков для «{ref}»")
     return runs[0]["id"]
 
 
@@ -265,19 +265,23 @@ def cmd_config(a: argparse.Namespace) -> int:
 
 
 def cmd_issues(a: argparse.Namespace) -> int:
-    found = runner.issues(limit=a.limit)
+    found = runner.issues(limit=a.limit, include_resolved=a.all)
+    open_ = [r for r in found if not r.get("resolved_by")]
     if not found:
-        print("Жалоб на инструменты Mimic нет.")
+        print("Открытых жалоб на инструменты Mimic нет." + ("" if a.all else " Закрытые: mimic issues --all"))
         return 0
-    print(f"Где инструментам Mimic чего-то не хватило ({len(found)}). Разбор: mimic show <id>; "
-          f"чинить: extension/background.js, mimic/browser.py, mimic/mcp_server.py (см. AGENTS.md → «Цикл улучшения»).\n")
+    print(f"Где инструментам Mimic чего-то не хватило — открытых {len(open_)}"
+          + (f", закрытых {len(found) - len(open_)}" if a.all else "")
+          + ". Разбор: mimic show <id>; чинить: extension/background.js, mimic/browser.py, mimic/mcp_server.py "
+          "(AGENTS.md → «Mimic дорабатывает себя сам»). Жалоба закрывается, когда тот же кейс проходит без неё.\n")
     for r in found:
-        print(f"• {r['id']}  {r['title']}")
+        mark = f"✓ закрыта запуском {r['resolved_by']}" if r.get("resolved_by") else ""
+        print(f"{'·' if mark else '•'} {r['id']}  {r['title']}" + (f"  [{mark}]" if mark else ""))
         if r.get("mimic_issue"):
             print(f"    агент: {r['mimic_issue']}")
         if r.get("cause") == "mimic":
             print(f"    судья: {r.get('verdict_reason')}")
-    return 1
+    return 1 if open_ else 0
 
 
 def cmd_cases(a: argparse.Namespace) -> int:
@@ -348,23 +352,24 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--label", help="метка запуска (для отчёта); по умолчанию «cli дата время»")
     s.add_argument("-q", "--quiet", action="store_true")
     s.set_defaults(fn=cmd_run)
-    s = sub.add_parser("judge", help="судья по прогонам (id прогона, id кейса или last)")
+    s = sub.add_parser("judge", help="судья по запускам (id запуска, id кейса или last)")
     s.add_argument("runs", nargs="*")
     s.set_defaults(fn=cmd_judge)
-    s = sub.add_parser("show", help="всё о прогоне для разбора: шаги, ошибки, итог, вердикт, пути к скриншотам")
-    s.add_argument("run", help="id прогона, id кейса (последний его прогон) или last")
+    s = sub.add_parser("show", help="всё о запуске для разбора: шаги, ошибки, итог, вердикт, пути к скриншотам")
+    s.add_argument("run", help="id запуска, id кейса (последний его запуск) или last")
     s.set_defaults(fn=cmd_show)
-    s = sub.add_parser("report", help="сводный HTML-отчёт: по прогону, по метке или последний прогон каждого кейса")
+    s = sub.add_parser("report", help="сводный HTML-отчёт: по запуску, по метке или последний запуск каждого кейса")
     s.add_argument("--label")
     s.add_argument("--batch")
     s.add_argument("-o", "--output")
     s.set_defaults(fn=cmd_report)
     sub.add_parser("config", help="где настройки и что сейчас выбрано").set_defaults(fn=cmd_config)
-    s = sub.add_parser("issues", help="прогоны, где инструментам Mimic чего-то не хватило — что доделать")
+    s = sub.add_parser("issues", help="запуски, где инструментам Mimic чего-то не хватило — что доделать")
     s.add_argument("--limit", type=int, default=200)
+    s.add_argument("--all", action="store_true", help="и закрытые: тот же кейс потом прошёл без жалобы")
     s.set_defaults(fn=cmd_issues)
     sub.add_parser("cases", help="список кейсов").set_defaults(fn=cmd_cases)
-    s = sub.add_parser("runs", help="последние прогоны")
+    s = sub.add_parser("runs", help="последние запуски")
     s.add_argument("--case")
     s.add_argument("--label")
     s.add_argument("--limit", type=int, default=20)

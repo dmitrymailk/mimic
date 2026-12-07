@@ -97,7 +97,11 @@ def page_handler(state: dict[str, Any] | None = None) -> Callable[[str, dict[str
         if action == "open":
             return {"id": 77, "windowId": 1}
         if action == "dialog":
-            return None
+            if args.get("accept") is None:
+                return state.get("dialog")
+            state["answered"] = args["accept"]
+            state["dialog"] = None
+            return "ok"
         if action == "tabs":
             return [{"id": 77, "url": "http://example.test/"}]
         if action == "screenshot":
@@ -105,6 +109,8 @@ def page_handler(state: dict[str, Any] | None = None) -> Callable[[str, dict[str
         if action in ("click", "key"):
             if action == "click":
                 state["clicked"] = (args.get("x"), args.get("y"))
+                if state.get("confirm_on_click"):
+                    state["dialog"] = {"type": "confirm", "message": "Удалить задачу?", "url": "http://example.test/"}
             return {"x": args.get("x"), "y": args.get("y")}
         if action == "eval":
             expr = args["expression"]

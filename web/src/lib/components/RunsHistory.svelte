@@ -41,7 +41,7 @@
 				class="rounded-lg border border-rose-300 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950">🗑 удалить выбранные ({picked.size})</button>
 			<button onclick={() => picked.clear()} class="text-xs text-slate-500 hover:text-slate-800">снять выбор</button>
 		{/if}
-		<span class="ml-auto text-xs text-slate-500 dark:text-slate-400">~/.mimic/batches · клик по строке открывает отчёт</span>
+		<span class="ml-auto text-xs text-slate-500 dark:text-slate-400">клик по строке — открыть запуск</span>
 		{#if all.length}
 			<button onclick={() => remove(all)} title="удалить из истории все законченные запуски"
 				class="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-300">🗑 очистить всё ({idle(all).length})</button>

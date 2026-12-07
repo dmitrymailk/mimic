@@ -18,6 +18,12 @@
 		if (e.key === "ArrowLeft") { e.preventDefault(); go(i - 1); }
 	}
 	$effect(() => {
+		for (const k of [i - 1, i + 1, i + 2]) {
+			const x = steps[k];
+			if (x?.shot) new Image().src = shot(runId, x.shot);
+		}
+	});
+	$effect(() => {
 		const k = i;
 		tick().then(() => {
 			const el = strip?.querySelector(`[data-k="${k}"]`);
@@ -32,24 +38,24 @@
 {#if st}
 	<!-- svelte-ignore a11y_no_noninteractive_tabindex, a11y_no_static_element_interactions -->
 	<div bind:this={root} tabindex="0" class="outline-none" onkeydown={keys}>
-		<div class="mb-2 flex flex-wrap items-center gap-2">
+		<div class="mb-2 flex items-center gap-2">
 			<button class="btn px-2.5" disabled={i === 0} onclick={() => go(i - 1)} aria-label="Предыдущий шаг">←</button>
 			<button class="btn px-2.5" disabled={i === steps.length - 1} onclick={() => go(i + 1)} aria-label="Следующий шаг">→</button>
 			<span class="text-xs font-semibold tabular-nums">шаг {st.n} из {steps.length}</span>
 			<span class="text-xs tabular-nums text-slate-400">{Math.round(st.t || 0)} с</span>
 			<span class="min-w-0 flex-1 truncate text-sm" title={st.caption}>{st.caption}</span>
 		</div>
-		{#if st.error}<div class="mb-2 rounded-lg bg-rose-50 px-3 py-1.5 text-xs text-rose-700 dark:bg-rose-500/10 dark:text-rose-300">{st.error}</div>{/if}
-		<div class="flex justify-center rounded-xl bg-ink p-2">
+		<div class="relative flex h-[min(520px,62vh)] items-center justify-center overflow-hidden rounded-xl bg-ink p-2">
 			{#if st.shot}
 				<button class="contents" onclick={() => openLightbox(runId, steps, i)} title="На весь экран">
-					<img src={shot(runId, st.shot)} alt="шаг {st.n}" class="max-h-[520px] w-auto cursor-zoom-in rounded-md object-contain" />
+					<img src={shot(runId, st.shot)} alt="шаг {st.n}" class="max-h-full max-w-full cursor-zoom-in rounded-md object-contain" />
 				</button>
 			{:else}
-				<div class="py-16 text-sm text-slate-400">скриншота нет</div>
+				<div class="text-sm text-slate-400">скриншота нет</div>
 			{/if}
+			{#if st.error}<div class="absolute inset-x-3 bottom-3 rounded-lg bg-rose-50/95 px-3 py-1.5 text-xs text-rose-700 shadow dark:bg-rose-950/90 dark:text-rose-300">{st.error}</div>{/if}
 		</div>
-		{#if st.url}<div class="mt-1 truncate text-[11px] text-slate-400">{st.url}</div>{/if}
+		<div class="mt-1 h-4 truncate text-[11px] leading-4 text-slate-400" title={st.url || ""}>{st.url || ""}</div>
 		<div bind:this={strip} class="scroll-thin mt-2 flex gap-1.5 overflow-x-auto pb-1">
 			{#each steps as x, k (x.n)}
 				<button data-k={k} title="{x.n}. {x.caption}" onclick={() => go(k)}

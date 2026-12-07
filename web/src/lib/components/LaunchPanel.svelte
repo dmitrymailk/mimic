@@ -94,12 +94,14 @@
 		{#each FILTERS as [k, t] (k)}
 			<button onclick={() => (app.caseFilter = k)} class={chip(app.caseFilter === k)}>{t} <span class="text-slate-400">{count(k)}</span></button>
 		{/each}
-		<label class="ml-auto flex items-center gap-1 text-slate-500" title="по каким запускам считать «красные / зелёные» и плашку судьи у кейса: все вперемешку или одна метка">судья по
-			<select bind:value={app.slice} class="rounded-md border border-slate-200 bg-white px-1.5 py-0.5 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100">
-				<option value="">всем запускам</option>
-				{#each labels as l (l)}<option value={l}>метке {l}</option>{/each}
-			</select></label>
 	</div>
+	{#if labels.length}
+		<div class="mb-2 flex flex-wrap items-center gap-1 text-xs" title="по каким запускам считать «красные / зелёные» и плашку судьи у кейса: все вперемешку или одна метка">
+			<span class="mr-1 text-slate-500">судья по:</span>
+			<button onclick={() => (app.slice = "")} class={chip(!app.slice)}>всем запускам</button>
+			{#each labels as l (l)}<button onclick={() => (app.slice = app.slice === l ? "" : l)} class="{chip(app.slice === l)} max-w-[160px] truncate font-mono" title="метка {l}">{l}</button>{/each}
+		</div>
+	{/if}
 	{#if tags.length}
 		<div class="mb-2 flex flex-wrap gap-1 text-xs">
 			{#each tags as t (t)}<button onclick={() => (app.tagFilter = app.tagFilter === t ? "" : t)} class={chip(app.tagFilter === t)}>#{t}</button>{/each}

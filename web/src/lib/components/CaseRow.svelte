@@ -1,5 +1,5 @@
 <script>
-	import { app, expanded, selected, lastJudgeForCase, lastRunForCase, openCase, startRun, openBatch, openRows, loadRunDetail } from "../state.svelte.js";
+	import { app, expanded, selected, lastJudgeForCase, lastRunForCase, openCase, startRun, openRun } from "../state.svelte.js";
 	import { clock, STATUS_RU, AGENT_RU, ACTIVE } from "../util.js";
 	import CopyBtn from "./CopyBtn.svelte";
 	import Pill from "./Pill.svelte";
@@ -16,11 +16,6 @@
 		open ? expanded.delete(c.id) : expanded.add(c.id);
 	}
 	function pick(e) { e.currentTarget.checked ? selected.add(c.id) : selected.delete(c.id); }
-	function goRun(r) {
-		if (r.batch) openBatch(r.batch);
-		openRows.add(r.id);
-		loadRunDetail(r.id, true);
-	}
 </script>
 
 <div class="flex gap-2.5 border-b border-slate-100 px-3 py-1.5 hover:bg-indigo-50/40 dark:border-slate-800 dark:hover:bg-slate-800/60 {open ? 'bg-indigo-50/60 dark:bg-slate-800/60' : ''}">
@@ -68,7 +63,7 @@
 			<div class="mt-2 font-semibold uppercase tracking-wide text-slate-400">запуски кейса</div>
 			<div class="mt-1 space-y-0.5">
 				{#each history as r (r.id)}
-					<button onclick={() => goRun(r)} class="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-white dark:hover:bg-slate-900">
+					<button onclick={() => openRun(r)} class="flex w-full items-center gap-2 rounded px-1 py-0.5 text-left hover:bg-white dark:hover:bg-slate-900">
 						<span class="w-24 tabular-nums text-slate-500">{clock(r.created)}</span>
 						<span class="w-28 truncate font-mono text-slate-500">{r.label}</span>
 						{#if r.verdict}<Pill text={r.verdict === "pass" ? "судья ✓" : "судья ✗"} kind={r.verdict === "pass" ? "ok" : "bad"} />

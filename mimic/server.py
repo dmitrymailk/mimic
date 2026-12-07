@@ -89,7 +89,7 @@ class Scheduler(threading.Thread):
                     runs += 1
                     per_batch[bkey] = per_batch.get(bkey, 0) + 1
                 elif now - float(run.get("spawned_at") or 0) > STARTING_GRACE:
-                    runner.update(rid, status="error", error="процесс прогона не запустился", finished=runner.now_iso())
+                    runner.update(rid, status="error", error="процесс запуска не запустился", finished=runner.now_iso())
                 else:
                     runs += 1
                     per_batch[bkey] = per_batch.get(bkey, 0) + 1
@@ -98,7 +98,7 @@ class Scheduler(threading.Thread):
                     runs += 1
                     per_batch[bkey] = per_batch.get(bkey, 0) + 1
                 else:
-                    runner.update(rid, status="error", error="процесс прогона прервался", finished=runner.now_iso())
+                    runner.update(rid, status="error", error="процесс запуска прервался", finished=runner.now_iso())
             vs = v.get("status")
             if vs == "queued":
                 if run.get("status") in runner.FINAL:
@@ -406,7 +406,7 @@ def make_handler(app: App, port: int):
             if method == "POST" and path == "/api/judge":
                 ids = [str(x) for x in body.get("run_ids") or []]
                 if not ids:
-                    raise ValueError("не выбраны прогоны")
+                    raise ValueError("не выбраны запуски")
                 return {"ids": app.queue_judge(ids)}
             if m := re.fullmatch(r"/api/runs/([^/]+)/(stop|judge|show)", path):
                 rid, action = m.groups()
@@ -418,7 +418,7 @@ def make_handler(app: App, port: int):
                     return {"ids": app.queue_judge([rid])}
                 tab = (runner.read_json(runner.run_dir(rid) / "tab.json") or {}).get("tab")
                 if not tab:
-                    raise ValueError("у прогона нет открытой вкладки")
+                    raise ValueError("у запуска нет открытой вкладки")
                 call("activate", tabId=tab, timeout=10)
                 return {"ok": True}
             if m := re.fullmatch(r"/api/runs/([^/]+)", path):
@@ -492,7 +492,7 @@ def supervise(open_browser: bool = False) -> None:
                 if any_run_active():
                     if not pending_since:
                         pending_since = time.time()
-                        print("код сервера изменился — перезапущу после текущих прогонов", flush=True)
+                        print("код сервера изменился — перезапущу после текущих запусков", flush=True)
                 else:
                     print("код сервера изменился — перезапуск", flush=True)
                     sig = new

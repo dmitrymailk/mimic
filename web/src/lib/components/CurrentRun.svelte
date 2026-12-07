@@ -42,7 +42,7 @@
 
 <section class="rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
 	<div class="mb-2 flex flex-wrap items-center justify-between gap-2">
-		<h2 class="text-sm font-semibold">{b ? `${fresh || !app.batchId ? "Запуск" : "Отчёт"} ${b.label}` : "Текущий запуск"}</h2>
+		<h2 class="text-sm font-semibold">{#if b}Запуск <span class="font-mono text-indigo-700 dark:text-indigo-300">«{b.label}»</span>{:else}Текущий запуск{/if}</h2>
 		{#if b}
 			<div class="flex flex-wrap items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
 				{#if b.running}<Pill text="идёт" kind="run" />{:else}<Pill text={app.batchId && !fresh ? "архив" : "завершён"} kind={app.batchId && !fresh ? "info" : "ok"} />{/if}

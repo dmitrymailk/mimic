@@ -125,7 +125,7 @@ YAML_MAP = {
     "self_tools": ("runs", "self_tools"),
 }
 
-CONFIG_TEMPLATE = """# Настройки Mimic этого проекта (в git). Панель и прогоны перечитывают файл сами.
+CONFIG_TEMPLATE = """# Настройки Mimic этого проекта (в git). Панель и запуски перечитывают файл сами.
 # Личное, что не должно попасть в git (свой адрес API, модель), — в .mimic/config.local.yaml в том же формате:
 # его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
 
@@ -142,11 +142,11 @@ model:
   vision: {vision}   # видит ли модель скриншоты: auto | on | off (off — судья смотрит текст страниц)
 
 runs:
-  parallel: {max_parallel}   # сколько прогонов и судей одновременно
+  parallel: {max_parallel}   # сколько запусков и судей одновременно
   timeout_min: {timeout_min}   # лимит на один кейс, минуты (у кейса можно свой: timeout_min)
-  auto_judge: {auto_judge}   # звать судью сразу после каждого прогона
+  auto_judge: {auto_judge}   # звать судью сразу после каждого запуска
   viewport: {viewport}   # размер страницы, например 1280x800; пусто — как окно браузера
-  keep_tab: {keep_tab}   # не закрывать вкладку после прогона
+  keep_tab: {keep_tab}   # не закрывать вкладку после запуска
   self_tools: {self_tools}   # агент дописывает себе инструменты (run_js, save_tool → папка tools/)
 """
 

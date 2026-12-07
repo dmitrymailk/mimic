@@ -486,6 +486,103 @@ def save_shot(png: bytes, stem: Path, max_w: int = 1600, thumb_w: int = 360) -> 
     return path, thumb
 
 
+FONTS = {
+    False: ["/System/Library/Fonts/Supplemental/Arial.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+            "/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
+            "C:/Windows/Fonts/arial.ttf"],
+    True: ["/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+           "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf",
+           "C:/Windows/Fonts/arialbd.ttf"],
+}
+
+
+def _font(size: int, bold: bool = False):
+    from PIL import ImageFont
+
+    for path in FONTS[bold] + FONTS[False]:
+        try:
+            return ImageFont.truetype(path, size)
+        except OSError:
+            continue
+    try:
+        return ImageFont.load_default(size)
+    except TypeError:
+        return ImageFont.load_default()
+
+
+def _wrap(text: str, font, width: float) -> list[str]:
+    out: list[str] = []
+    for para in (text or "").splitlines() or [""]:
+        line = ""
+        for word in para.split(" "):
+            probe = f"{line} {word}".strip()
+            if line and font.getlength(probe) > width:
+                out.append(line)
+                line = word
+            else:
+                line = probe
+        out.append(line)
+    return out[:12] + (["…"] if len(out) > 12 else [])
+
+
+def dialog_shot(page_png: bytes | None, dialog: dict[str, Any]) -> bytes:
+    from urllib.parse import urlparse
+
+    from PIL import Image, ImageDraw, ImageFilter
+
+    if page_png:
+        base = Image.open(io.BytesIO(page_png)).convert("RGB")
+    else:
+        base = Image.new("RGB", (1280, 800), "white")
+    im = Image.blend(base, Image.new("RGB", base.size, (0, 0, 0)), 0.38)
+    k = max(1.0, base.width / 1280)
+    px = lambda v: round(v * k)  # noqa: E731
+    title_f, text_f, btn_f = _font(px(15), True), _font(px(14)), _font(px(13), True)
+    kind = dialog.get("type") or "alert"
+    host = urlparse(dialog.get("url") or "").hostname or "страница"
+    title = "Покинуть сайт?" if kind == "beforeunload" else f"Сайт {host} сообщает"
+    box_w = min(px(448), base.width - px(32))
+    pad = px(24)
+    lines = _wrap(dialog.get("message") or "", text_f, box_w - 2 * pad)
+    line_h = px(20)
+    field_h = px(32) + px(12) if kind == "prompt" else 0
+    box_h = pad + px(22) + px(10) + line_h * len(lines) + field_h + px(24) + px(32) + pad
+    x0, y0 = (base.width - box_w) // 2, px(16)
+    shadow = Image.new("L", im.size, 0)
+    ImageDraw.Draw(shadow).rounded_rectangle((x0, y0 + px(6), x0 + box_w, y0 + box_h + px(6)), px(10), fill=120)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(px(12)))
+    im = Image.composite(Image.new("RGB", im.size, (0, 0, 0)), im, shadow)
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle((x0, y0, x0 + box_w, y0 + box_h), px(10), fill="white")
+    y = y0 + pad
+    d.text((x0 + pad, y), title, font=title_f, fill=(32, 33, 36))
+    y += px(22) + px(10)
+    for line in lines:
+        d.text((x0 + pad, y), line, font=text_f, fill=(60, 64, 67))
+        y += line_h
+    if kind == "prompt":
+        y += px(6)
+        d.rounded_rectangle((x0 + pad, y, x0 + box_w - pad, y + px(32)), px(4), outline=(26, 115, 232), width=px(2))
+        d.text((x0 + pad + px(10), y + px(8)), dialog.get("defaultPrompt") or "", font=text_f, fill=(32, 33, 36))
+        y += px(32) + px(6)
+    y += px(24)
+    buttons = [("OK", True)] if kind == "alert" else [("Отмена", False), ("OK", True)]
+    right = x0 + box_w - pad
+    for label, primary in reversed(buttons):
+        w = max(px(64), round(btn_f.getlength(label)) + px(32))
+        rect = (right - w, y, right, y + px(32))
+        if primary:
+            d.rounded_rectangle(rect, px(16), fill=(26, 115, 232))
+        else:
+            d.rounded_rectangle(rect, px(16), fill="white", outline=(218, 220, 224), width=max(1, px(1)))
+        tw = btn_f.getlength(label)
+        d.text((rect[0] + (w - tw) / 2, y + px(8)), label, font=btn_f, fill="white" if primary else (26, 115, 232))
+        right -= w + px(8)
+    buf = io.BytesIO()
+    im.save(buf, "PNG")
+    return buf.getvalue()
+
+
 def describe(snap: dict[str, Any]) -> str:
     lines = [f"URL: {snap.get('url', '')}", f"Заголовок: {snap.get('title', '')}"]
     if snap.get("scrollMax", 0) > 0:

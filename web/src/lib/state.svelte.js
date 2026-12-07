@@ -2,6 +2,7 @@ import { SvelteMap, SvelteSet } from "svelte/reactivity";
 import { ACTIVE, api, autoLabel, del, finalPassed, groupOf, post, store } from "./util.js";
 
 export const app = $state({
+	flashRun: null,
 	data: null,
 	error: null,
 	label: store.get("label", "") || autoLabel(),
@@ -179,6 +180,27 @@ export async function boot() {
 		setTimeout(tick, busy() || app.data?.active ? 1500 : 4000);
 	};
 	setTimeout(tick, 1500);
+}
+
+export async function openRun(r) {
+	app.caseCur = null;
+	if (r.batch && app.batchId !== r.batch) {
+		app.batchId = r.batch;
+		app.batch = null;
+		await loadBatch();
+	}
+	app.rowFilter = "all";
+	openRows.clear();
+	openRows.add(r.id);
+	history.replaceState(null, "", `#/run/${r.id}`);
+	app.flashRun = r.id;
+	await loadRunDetail(r.id, true);
+	for (let k = 0; k < 20; k++) {
+		const el = document.querySelector(`[data-run="${CSS.escape(r.id)}"]`);
+		if (el) { el.scrollIntoView({ behavior: "smooth", block: "start" }); break; }
+		await new Promise((f) => setTimeout(f, 50));
+	}
+	setTimeout(() => { if (app.flashRun === r.id) app.flashRun = null; }, 1800);
 }
 
 export function openBatch(id) {

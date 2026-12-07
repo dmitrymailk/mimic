@@ -55,7 +55,8 @@
 </div>
 
 <div class="rounded-lg border border-slate-200 dark:border-slate-800 {anyOpen ? '' : 'scroll-thin max-h-[calc(100vh-330px)] overflow-auto'}">
-	<table class="w-full text-sm">
+	<table class="w-full table-fixed text-sm">
+		<colgroup><col class="w-28" /><col /><col class="w-36" /><col class="w-16" /><col class="w-14" /></colgroup>
 		<thead class="{anyOpen ? '' : 'sticky top-0 z-10'} bg-slate-50 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
 			<tr>
 				<th class="px-3 py-2 text-left font-medium">Запуск</th><th class="px-3 py-2 text-left font-medium">Кейс</th>
@@ -66,7 +67,7 @@
 		<tbody class="divide-y divide-slate-100 dark:divide-slate-800">
 			{#each shown as v (v.id)}
 				{@const fp = finalPassed(v)}
-				<tr class="cursor-pointer align-top hover:bg-slate-50 dark:hover:bg-slate-800/60" onclick={(e) => toggle(e, v.id)}>
+				<tr data-run={v.id} class="scroll-mt-16 cursor-pointer align-top transition-colors duration-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 {app.flashRun === v.id ? 'bg-indigo-100 dark:bg-indigo-900/50' : ''}" onclick={(e) => toggle(e, v.id)}>
 					<td class="px-3 py-2">
 						<div class="flex flex-col items-start gap-1">
 							<CopyBtn text={v.id} label="⧉ ID" />
@@ -104,7 +105,7 @@
 					<td class="px-3 py-2 text-right text-xs tabular-nums">{v.steps}</td>
 				</tr>
 				{#if openRows.has(v.id)}
-					<tr><td colspan="5" class="bg-slate-50 px-4 py-3 text-xs dark:bg-slate-800/40"><ResultDetail {v} /></td></tr>
+					<tr><td colspan="5" class="min-w-0 break-words bg-slate-50 px-4 py-3 text-xs dark:bg-slate-800/40"><ResultDetail {v} /></td></tr>
 				{/if}
 			{:else}
 				<tr><td colspan="5" class="px-3 py-8 text-center text-xs text-slate-500">пока пусто</td></tr>

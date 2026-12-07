@@ -35,7 +35,7 @@ run_js: найди элемент, дай ему номер markRef(el) и на�
 В summary — 2–5 предложений: что сделал, что увидел в итоге, в чём расхождение с ожиданием (если оно есть). Пиши \
 по-русски и коротко."""
 
-JUDGE_SYSTEM = """Ты — судья UI-тестов. Тебе дают кейс (шаги и ожидаемый результат) и запись прогона: шаги \
+JUDGE_SYSTEM = """Ты — судья UI-тестов. Тебе дают кейс (шаги и ожидаемый результат) и запись запуска: шаги \
 агента-тестировщика, текст страницы после шагов и, если доступны, скриншоты. Реши, пройден ли кейс глазами пользователя.
 
 Правила:
@@ -66,7 +66,7 @@ def driver_prompt(case: dict[str, Any], url: str, files: list[str], tools: str =
     if files:
         parts += ["", "Файлы для загрузки (передавай в upload как есть):", *[f"- {f}" for f in files]]
     if tools:
-        parts += ["", "Твои инструменты из прошлых прогонов (use_tool):", tools]
+        parts += ["", "Твои инструменты из прошлых запусков (use_tool):", tools]
     return "\n".join(parts)
 
 
@@ -82,8 +82,8 @@ def judge_prompt(run: dict[str, Any], steps: list[dict[str, Any]], pages: dict[i
         if driver.get("mimic_issue"):
             out.append(f"Жалоба агента на инструменты Mimic: {driver['mimic_issue']}")
     else:
-        out.append(f"Агент не подвёл итог (прогон: {run.get('status')}; {run.get('error') or 'без пояснений'}).")
-    out += ["", "# Шаги прогона"]
+        out.append(f"Агент не подвёл итог (запуск: {run.get('status')}; {run.get('error') or 'без пояснений'}).")
+    out += ["", "# Шаги запуска"]
     for s in steps:
         line = f"{s['n']}. [{s.get('t', 0):.0f} с] {s.get('caption', s.get('action'))}"
         if s.get("error"):

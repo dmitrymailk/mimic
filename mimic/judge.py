@@ -28,7 +28,7 @@ def _write(run_id: str, data: dict[str, Any]) -> dict[str, Any]:
 def queue(run_id: str) -> dict[str, Any]:
     run = runner.load(run_id)
     if run["status"] not in runner.FINAL:
-        raise JudgeError("прогон ещё идёт — судья подключится после него")
+        raise JudgeError("запуск ещё идёт — судья подключится после него")
     v = run.get("verdict") or {}
     if v.get("status") == "judging" and runner.pid_alive(v.get("pid")):
         return v
@@ -87,7 +87,7 @@ def execute(run_id: str) -> dict[str, Any]:
     d = runner.run_dir(run_id)
     run = runner.load(run_id)
     if run["status"] not in runner.FINAL:
-        raise JudgeError("прогон ещё идёт")
+        raise JudgeError("запуск ещё идёт")
     settings = config.load_settings()
     eng = engine.resolve(settings)
     started = runner.now_iso()

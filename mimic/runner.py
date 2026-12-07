@@ -33,7 +33,7 @@ def now_iso() -> str:
 
 def run_dir(run_id: str) -> Path:
     if not RUN_ID_RE.match(run_id or ""):
-        raise RunError("неверный id прогона")
+        raise RunError("неверный id запуска")
     return config.runs_dir() / run_id
 
 
@@ -82,7 +82,7 @@ def load(run_id: str) -> dict[str, Any]:
     d = run_dir(run_id)
     run = read_json(d / "run.json")
     if not run:
-        raise RunError(f"прогона {run_id} нет")
+        raise RunError(f"запуска {run_id} нет")
     run["driver"] = read_json(d / "result.json")
     run["verdict"] = read_json(d / "verdict.json")
     return run
@@ -433,9 +433,9 @@ def delete(run_id: str) -> None:
 
     run = load(run_id)
     if run["status"] in ACTIVE and pid_alive(run.get("pid")):
-        raise RunError("прогон ещё идёт: сначала остановите его")
+        raise RunError("запуск ещё идёт: сначала остановите его")
     if (run.get("verdict") or {}).get("status") == "judging" and pid_alive((run.get("verdict") or {}).get("pid")):
-        raise RunError("судья ещё оценивает этот прогон")
+        raise RunError("судья ещё оценивает этот запуск")
     shutil.rmtree(run_dir(run_id))
     _cache.pop(run_id, None)
 
@@ -461,7 +461,7 @@ def describe(run_id: str) -> str:
                    f"(доказательства — шаги {', '.join(map(str, v.get('evidence_steps') or [])) or '—'}; модель {v.get('model')})")
     else:
         out.append(v.get("error") or v.get("status") or "не оценивался")
-    out += ["", "## Шаги прогона"]
+    out += ["", "## Шаги запуска"]
     for st in steps(run_id):
         line = f"{st['n']}. [{st.get('t', 0):.0f} с] {st.get('caption')}"
         if st.get("error"):
@@ -482,13 +482,18 @@ def describe(run_id: str) -> str:
                 out.append(f"- повтор API: {e.get('error')} (HTTP {e.get('status')}) {e.get('attempt')}/{e.get('max')}")
             else:
                 out.append(f"- конец: ходов {e.get('turns')}" + (f", ошибка: {e['error']}" if e.get("error") else ""))
-    out += ["", f"Файлы прогона: {d} (steps.jsonl, transcript.jsonl, agent.log, judge_prompt.md, judge.log)"]
+    out += ["", f"Файлы запуска: {d} (steps.jsonl, transcript.jsonl, agent.log, judge_prompt.md, judge.log)"]
     return "\n".join(out)
 
 
-def issues(limit: int = 200) -> list[dict[str, Any]]:
+def issues(limit: int = 200, include_resolved: bool = False) -> list[dict[str, Any]]:
+    clean: dict[str, str] = {}
     out = []
     for s in list_runs(limit=limit):
         if s.get("mimic_issue") or s.get("cause") == "mimic":
-            out.append(s)
+            fixed_by = clean.get(s["case_id"])
+            if include_resolved or not fixed_by:
+                out.append({**s, "resolved_by": fixed_by})
+        elif s.get("status") == "done" and s.get("driver_status") in ("passed", "failed"):
+            clean.setdefault(s["case_id"], s["id"])
     return out

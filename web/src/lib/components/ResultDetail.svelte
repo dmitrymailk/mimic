@@ -1,5 +1,5 @@
 <script>
-	import { app, runDetails, requestJudge, showTab, stopRun } from "../state.svelte.js";
+	import { runDetails, requestJudge, showTab, stopRun } from "../state.svelte.js";
 	import { ACTIVE, AGENT_RU, clock } from "../util.js";
 	import CopyBtn from "./CopyBtn.svelte";
 	import StepsSlider from "./StepsSlider.svelte";
@@ -11,8 +11,7 @@
 	const tr = $derived(d?.transcript || []);
 	const j = $derived(r?.verdict);
 	const active = $derived(ACTIVE.has(v.status));
-	let shotsOpen = $state(app.shotsAll);
-	$effect(() => { shotsOpen = app.shotsAll || shotsOpen; });
+	let shotsOpen = $state(true);
 	let at = $state(null);
 	function jump(n) {
 		const k = steps.findIndex((s) => s.n === n);
@@ -27,10 +26,10 @@
 {:else}
 	{#if j?.status === "done"}
 		<div class="mb-3 rounded-xl px-4 py-3 ring-1 {j.verdict === 'pass' ? 'bg-emerald-50 ring-emerald-200 dark:bg-emerald-950/40 dark:ring-emerald-900' : 'bg-rose-50 ring-rose-200 dark:bg-rose-950/40 dark:ring-rose-900'}">
-			<div class="text-[13px] font-semibold {j.verdict === 'pass' ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-800 dark:text-rose-300'}">
-				Вердикт судьи: {j.verdict === "pass" ? "✓ тест пройден" : "✗ тест не пройден"}
-				<span class="ml-2 text-[11px] font-normal text-slate-500">{clock(j.at)} · {j.model}{j.vision ? " · смотрел скриншоты" : " · по тексту страниц"}</span>
-				<span class="float-right"><CopyBtn text={judgeText} label="⧉ скопировать ответ судьи" /></span>
+			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] font-semibold {j.verdict === 'pass' ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-800 dark:text-rose-300'}">
+				<span>Вердикт судьи: {j.verdict === "pass" ? "✓ тест пройден" : "✗ тест не пройден"}</span>
+				<span class="text-[11px] font-normal text-slate-500">{clock(j.at)} · {j.model}{j.vision ? " · смотрел скриншоты" : " · по тексту страниц"}</span>
+				<span class="ml-auto"><CopyBtn text={judgeText} label="⧉ ответ судьи" /></span>
 			</div>
 			<div class="mt-1 text-[13px] leading-snug text-slate-800 dark:text-slate-100">{j.reason}</div>
 			{#if j.evidence_steps?.length}
@@ -49,38 +48,31 @@
 			Судья ещё не смотрел этот запуск — «⚖ оценить» ниже, или скопируйте ID запуска агенту.</div>
 	{/if}
 
-	<div class="mb-3 grid gap-3" style="grid-template-columns: repeat(auto-fit, minmax(300px, 1fr))">
-		<div class="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-			<div class="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Итог агента{r.driver ? ` · ${AGENT_RU[r.driver.status] || r.driver.status}` : ""}</div>
-			{#if r.driver}<div class="whitespace-pre-wrap text-[13px]">{r.driver.summary}</div>{/if}
-			{#if r.error}<div class="mt-1 whitespace-pre-wrap text-[13px] text-rose-700 dark:text-rose-300">{r.error}</div>{/if}
-			{#if !r.driver && !r.error}<div class="text-slate-400">{active ? "агент ещё работает…" : "итога нет"}</div>{/if}
-			<div class="mt-2 text-[11px] text-slate-400">{r.engine || ""}{r.actual_model ? ` · ${r.actual_model}` : ""}{r.stats?.turns ? ` · ходов ${r.stats.turns}` : ""}</div>
+	<div class="mb-3 rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
+		<div class="mb-1 flex flex-wrap items-center gap-1.5">
+			<span class="mr-auto text-[11px] font-semibold uppercase tracking-wide text-slate-400">Итог агента{r.driver ? ` · ${AGENT_RU[r.driver.status] || r.driver.status}` : ""}</span>
+			<CopyBtn text={v.id} label="⧉ ID для агента" />
+			<CopyBtn text={`bin/mimic show ${v.id}`} label="⧉ mimic show" />
+			{#if active}
+				<button onclick={() => showTab(v.id)} class="rounded-md border px-1.5 py-0.5 text-[11px] text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10">👁 вкладка</button>
+				<button onclick={() => stopRun(v.id)} class="rounded-md border border-rose-300 px-1.5 py-0.5 text-[11px] text-rose-600 hover:bg-rose-50 dark:border-rose-800">остановить</button>
+			{:else}
+				<button onclick={() => requestJudge([v.id])} disabled={j && ["queued", "judging"].includes(j.status)}
+					class="rounded-md border border-amber-300 px-1.5 py-0.5 text-[11px] text-amber-800 hover:bg-amber-50 disabled:opacity-40 dark:border-amber-800 dark:text-amber-300 dark:hover:bg-amber-950">⚖ {j?.status === "done" ? "переоценить" : "оценить"}</button>
+			{/if}
 		</div>
-		<div class="rounded-xl border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
-			<div class="mb-1 text-[11px] font-semibold uppercase tracking-wide text-slate-400">Что не так — отдайте агенту</div>
-			<div class="flex flex-wrap items-center gap-1.5 text-[13px]"><code class="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[12px] dark:bg-slate-800">mimic show {v.id}</code>
-				<CopyBtn text={v.id} label="⧉ ID" /><CopyBtn text={`mimic show ${v.id}`} label="⧉ команда" /></div>
-			<div class="mt-2 flex flex-wrap gap-2">
-				{#if active}
-					<button onclick={() => showTab(v.id)} class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs hover:bg-slate-50 dark:border-slate-700">👁 показать вкладку</button>
-					<button onclick={() => stopRun(v.id)} class="rounded-lg border border-rose-300 px-2.5 py-1 text-xs text-rose-600 hover:bg-rose-50 dark:border-rose-800">остановить</button>
-				{:else}
-					<button onclick={() => requestJudge([v.id])} disabled={j && ["queued", "judging"].includes(j.status)}
-						class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-40 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">⚖ {j?.status === "done" ? "переоценить" : "оценить"}</button>
-				{/if}
-			</div>
-		</div>
+		{#if r.driver}<div class="whitespace-pre-wrap text-[13px]">{r.driver.summary}</div>{/if}
+		{#if r.error}<div class="mt-1 whitespace-pre-wrap text-[13px] text-rose-700 dark:text-rose-300">{r.error}</div>{/if}
+		{#if !r.driver && !r.error}<div class="text-slate-400">{active ? "агент ещё работает…" : "итога нет"}</div>{/if}
+		<div class="mt-1.5 text-[11px] text-slate-400">{r.engine || ""}{r.actual_model ? ` · ${r.actual_model}` : ""}{r.stats?.turns ? ` · ходов ${r.stats.turns}` : ""}</div>
 	</div>
 
 	{#if steps.length}
-		<details class="mb-2" bind:open={shotsOpen}>
-			<summary class="inline-flex cursor-pointer list-none items-center gap-2 rounded-lg border border-indigo-300 bg-indigo-50 px-3 py-1.5 text-[13px] font-semibold text-indigo-800 shadow-sm hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950 dark:text-indigo-200 dark:hover:bg-indigo-900">
-				<span aria-hidden="true">📸</span> {shotsOpen ? "▾" : "▸"} Как шёл кейс в интерфейсе
-				<span class="font-normal text-indigo-600/80 dark:text-indigo-300/80">— шагов {steps.length}</span>
-			</summary>
-			{#if shotsOpen}<div class="mt-1.5"><StepsSlider runId={v.id} {steps} bind:at /></div>{/if}
-		</details>
+		<div class="mb-2">
+			<button class="mb-1.5 text-[12px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200" onclick={() => (shotsOpen = !shotsOpen)}>
+				{shotsOpen ? "▾" : "▸"} Шаги со скриншотами · {steps.length}</button>
+			{#if shotsOpen}<StepsSlider runId={v.id} {steps} bind:at />{/if}
+		</div>
 	{/if}
 	{#if tr.length}
 		<details>

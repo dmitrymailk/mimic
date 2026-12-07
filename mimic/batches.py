@@ -22,7 +22,7 @@ def root() -> Path:
 
 def path_for(batch_id: str) -> Path:
     if not BATCH_RE.match(batch_id or ""):
-        raise BatchError("неверный id прогона")
+        raise BatchError("неверный id запуска")
     return root() / f"{batch_id}.json"
 
 
@@ -50,7 +50,7 @@ def create(case_ids: list[str], label: str = "", origin: str = "panel", params: 
 def load(batch_id: str) -> dict[str, Any]:
     data = runner.read_json(path_for(batch_id))
     if not data:
-        raise BatchError(f"прогона {batch_id} нет")
+        raise BatchError(f"запуска {batch_id} нет")
     return data
 
 

@@ -40,7 +40,7 @@ def test_run_done_then_judge(bridge, fake_claude):
     v = judge.execute(run["id"])
     assert v["status"] == "done" and v["verdict"] == "fail" and v["evidence_steps"] == [2]
     prompt = (runner.run_dir(run["id"]) / "judge_prompt.md").read_text()
-    assert "# Шаги прогона" in prompt and "Скриншотов ты не видишь" not in prompt
+    assert "# Шаги запуска" in prompt and "Скриншотов ты не видишь" not in prompt
     assert runner.summary(run["id"])["verdict"] == "fail"
 
 
@@ -137,7 +137,7 @@ def test_label_show_and_report(bridge, fake_claude, capsys):
     judge.execute(run["id"])
     assert runner.summary(run["id"])["label"] == "ночной"
     text = runner.describe(run["id"])
-    assert "Метка: ночной" in text and "## Шаги прогона" in text and "fail (причина" in text
+    assert "Метка: ночной" in text and "## Шаги запуска" in text and "fail (причина" in text
     assert cli.main(["show", run["id"]]) == 0 and run["id"] in capsys.readouterr().out
     html, name = report.render("ночной")
     assert run["id"] in html and "не пройден" in html and name.endswith(".html")

@@ -1,5 +1,5 @@
 <script>
-	import { app, closeCase, stepCase, visibleCases, startRun, openBatch, openRows, loadRunDetail } from "../state.svelte.js";
+	import { app, closeCase, stepCase, visibleCases, startRun, openRun } from "../state.svelte.js";
 	import { clock, fmtTime, AGENT_RU, STATUS_RU, ACTIVE } from "../util.js";
 	import CopyBtn from "./CopyBtn.svelte";
 	import Pill from "./Pill.svelte";
@@ -15,12 +15,6 @@
 		if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement?.tagName)) return;
 		if (e.key === "ArrowLeft") stepCase(-1);
 		if (e.key === "ArrowRight") stepCase(1);
-	}
-	function goRun(r) {
-		closeCase();
-		if (r.batch) openBatch(r.batch);
-		openRows.add(r.id);
-		loadRunDetail(r.id, true);
 	}
 	const btn = "rounded-lg border border-slate-200 px-2.5 py-1 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800";
 </script>
@@ -58,7 +52,7 @@
 			<div class="scroll-thin min-h-0 overflow-y-auto p-5 text-sm">
 				<div class="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-400">Запуски кейса · {runs.length}</div>
 				{#each runs as r (r.id)}
-					<button onclick={() => goRun(r)} class="mb-2 block w-full rounded-xl border border-slate-200 px-3 py-2 text-left hover:border-indigo-400 dark:border-slate-700">
+					<button onclick={() => openRun(r)} class="mb-2 block w-full rounded-xl border border-slate-200 px-3 py-2 text-left hover:border-indigo-400 dark:border-slate-700">
 						<div class="flex flex-wrap items-center gap-2 text-xs">
 							<span class="tabular-nums text-slate-500">{clock(r.created)}</span><span class="font-mono text-slate-500">{r.label}</span>
 							{#if r.verdict}<Pill text={r.verdict === "pass" ? "судья: пройден" : "судья: не пройден"} kind={r.verdict === "pass" ? "ok" : "bad"} />{/if}

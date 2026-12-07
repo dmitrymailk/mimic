@@ -35,7 +35,7 @@ fi
 
 "$ROOT/bin/mimic" setup
 command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ] || \
-  warn "не найден Claude Code CLI — прогоны и судья работают через него: https://claude.com/claude-code"
+  warn "не найден Claude Code CLI — запуски и судья работают через него: https://claude.com/claude-code"
 
 say "Запуск панели"
 "$ROOT/bin/mimic" up
@@ -47,7 +47,7 @@ fi
 cat <<TXT
 
 $(printf '\033[1m')Mimic готов в $ROOT$(printf '\033[0m') · панель $URL
-Всё — в этой папке: кейсы cases/, свои инструменты агента tools/, настройки config.yaml, прогоны .mimic/.
+Всё — в этой папке: кейсы cases/, свои инструменты агента tools/, настройки config.yaml, запуски .mimic/.
 
 Последний шаг — расширение в Chrome (один раз): chrome://extensions → «Режим разработчика» →
 «Загрузить распакованное» → $ROOT/extension. Значок Mimic покажет ON.
