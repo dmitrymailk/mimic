@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -85,7 +86,7 @@ def _status() -> dict[str, Any]:
         "extension": h.get("extension", False),
         "extension_version": h.get("version"),
         "other_browsers": h.get("other_browsers", 0),
-        "claude": engine.claude_info(),
+        "harness": engine.harness_info(),
         "engine": eng["label"],
         "engine_error": eng["error"],
         "cases": len(cases.list_all()),
@@ -108,8 +109,9 @@ def cmd_status(a: argparse.Namespace) -> int:
     print(f"  {ok(s['extension'])} расширение   {ext}")
     if s["other_browsers"]:
         print(f"    ! ещё браузеров с Mimic: {s['other_browsers']} — оставьте расширение в одном")
-    c = s["claude"]
-    print(f"  {ok(c['path'])} claude       {c['version'] or 'не найден'}" + (f" ({c['path']})" if c["path"] else ""))
+    c = s["harness"]
+    print(f"  {ok(c['path'])} агент        {c['title']}" + (f" {c['version']}" if c.get("version") else "")
+          + (f" ({c['path']})" if c["path"] else " — не найден"))
     print(f"  {ok(not s['engine_error'])} модель       {s['engine']}" + (f" — {s['engine_error']}" if s["engine_error"] else ""))
     print(f"  · кейсов {s['cases']}, запусков {s['runs']}, данные {s['home']}")
     return 0 if s["panel"] and s["extension"] and not s["engine_error"] else 1
@@ -130,8 +132,6 @@ def cmd_doctor(a: argparse.Namespace) -> int:
     if not s["extension"]:
         problems.append(f"расширение не подключено: chrome://extensions → «Режим разработчика» → "
                         f"«Загрузить распакованное» → {s['extension_dir']}")
-    if not s["claude"]["path"]:
-        problems.append("нет Claude Code CLI: https://claude.com/claude-code")
     if s["engine_error"]:
         problems.append(s["engine_error"])
     ver = None
@@ -259,8 +259,12 @@ def cmd_config(a: argparse.Namespace) -> int:
         print(f"ОШИБКА: {err}")
         return 1
     eng = engine.resolve()
-    print(f"Сейчас:    {eng['label']} · судья {eng['judge_model'] or 'как агент'} · скриншоты судье: "
-          f"{'да' if eng['vision'] else 'нет'}" + (f"\n!          {eng['error']}" if eng["error"] else ""))
+    tools = "MCP" if eng["tools_via"] == "mcp" else "команды bin/mimic browser в терминале"
+    print(f"Агент:     {eng['label']} ({eng['harness']}) · браузер — {tools}")
+    if eng["harness"] == "claude":
+        print(f"Судья:     {eng['judge_model'] or 'та же модель'} · скриншоты: {'да' if eng['vision'] else 'нет'}")
+    if eng["error"]:
+        print(f"!          {eng['error']}")
     return 0
 
 
@@ -314,6 +318,125 @@ def cmd_worker(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_verdict(a: argparse.Namespace) -> int:
+    inside = os.environ.get("MIMIC_JUDGE_RUN")
+    if a.run:
+        d = runner.run_dir(_resolve_run(a.run))
+    elif inside:
+        d = Path(inside)
+    else:
+        raise SystemExit("укажите запуск: mimic verdict pass|fail --run <id> …")
+    steps = [int(x) for x in re.split(r"[,\s]+", a.steps or "") if x.isdigit()]
+    extra = None if inside else {"model": "агент обвязки", "engine": "вручную", "harness": "вручную"}
+    try:
+        v = judge.record(d, a.verdict, a.reason, a.cause, steps, a.checked or "", by="judge" if inside else "agent",
+                         extra=extra)
+    except judge.JudgeError as e:
+        print(e, file=sys.stderr)
+        return 1
+    print(f"Вердикт записан: {v['verdict']} ({runner.CAUSE_RU.get(v['cause'], v['cause'])}) — {v['reason']}")
+    return 0
+
+
+def cmd_finish(a: argparse.Namespace) -> int:
+    if not os.environ.get("MIMIC_RUN_DIR") or os.environ.get("MIMIC_ROLE") == "judge":
+        raise SystemExit("finish — только внутри запуска кейса")
+    from mimic import mcp_server
+
+    print(mcp_server.tool_finish(a.status, a.summary, a.issue or ""))
+    return 0
+
+
+def _browser_state() -> Path:
+    run = os.environ.get("MIMIC_RUN_DIR")
+    return Path(run) / "tab.json" if run else config.home() / "browser.json"
+
+
+def cmd_browser(a: argparse.Namespace) -> int:
+    os.environ.setdefault("MIMIC_BACKGROUND", "1")
+    from mcp.server.mcpserver.exceptions import ToolError
+
+    from mimic import mcp_server as m
+    from mimic.browser import ActionError, Tab, save_shot
+
+    state = runner.read_json(_browser_state()) or {}
+    if state.get("tab") and a.action != "close":
+        m.SESSION.tab = Tab(state["tab"], state.get("device") or m.SESSION.device)
+    try:
+        out = _browser_action(m, a)
+        if a.action == "screenshot":
+            with m.SESSION.lock:
+                tab = m.SESSION.ready()
+                png = tab.screenshot()
+                if m.SESSION.rec:
+                    n = m.SESSION.rec.record(tab, "screenshot", "Снимок экрана", {}, snap=None)
+                    path = m.SESSION.rec.dir / "steps" / f"{n:03d}.jpg"
+                else:
+                    (config.home() / "browser").mkdir(parents=True, exist_ok=True)
+                    path, _ = save_shot(png, config.home() / "browser" / time.strftime("shot-%Y%m%d-%H%M%S"))
+            out = f"Снимок экрана: {path}"
+    except (ToolError, ActionError, BridgeError) as e:
+        print(e, file=sys.stderr)
+        return 1
+    if m.SESSION.tab and a.action != "close":
+        config.ensure_home()
+        runner.write_json(_browser_state(), {"tab": m.SESSION.tab.id, "device": m.SESSION.tab.device})
+    elif a.action == "close":
+        _browser_state().unlink(missing_ok=True)
+    print(out)
+    return 0
+
+
+def _browser_action(m: Any, a: argparse.Namespace) -> str:
+    act, rest = a.action, a.rest
+    if act == "open":
+        return m.tool_open(rest[0])
+    if act == "snapshot":
+        return m.tool_snapshot()
+    if act == "click":
+        return m.tool_click(int(rest[0]), " ".join(rest[1:]))
+    if act == "type":
+        return m.tool_type(int(rest[0]), " ".join(rest[1:]), submit=a.submit, clear=True, what=a.what or "")
+    if act == "press":
+        return m.tool_press(rest[0], rest[1:] or None)
+    if act == "select":
+        return m.tool_select(int(rest[0]), " ".join(rest[1:]))
+    if act == "scroll":
+        return m.tool_scroll(rest[0] if rest else "down", a.ref)
+    if act == "upload":
+        return m.tool_upload(int(rest[0]), rest[1:])
+    if act == "wait":
+        return m.tool_wait(a.seconds if a.seconds is not None else (20 if rest else 5), " ".join(rest))
+    if act == "navigate":
+        return m.tool_navigate(rest[0])
+    if act == "back":
+        return m.tool_back()
+    if act == "dialog":
+        return m.tool_dialog((rest[0] if rest else "ok").lower() in ("ok", "accept", "yes", "да"), a.text or "")
+    if act == "screenshot":
+        return ""
+    if act == "js":
+        return m.tool_run_js(" ".join(rest), a.what or "")
+    if act == "use-tool":
+        return m.tool_use_tool(rest[0], json.loads(rest[1]) if len(rest) > 1 else None)
+    if act == "step-page":
+        return m.tool_step_page(int(rest[0]))
+    if act == "step-shot":
+        st = m._judge_step(int(rest[0]))
+        if not st.get("shot"):
+            return m._step_caption(st) + "\nСкриншота у этого шага нет."
+        return m._step_caption(st) + f"\nСкриншот: {m.JUDGE_RUN / st['shot']}"
+    if act == "close":
+        if m.SESSION.tab is None:
+            state = runner.read_json(_browser_state()) or {}
+            if state.get("tab"):
+                call("close", tabId=state["tab"], timeout=10)
+        else:
+            m.SESSION.tab.close()
+        return "Вкладка закрыта."
+    raise SystemExit(f"неизвестное действие: {act}")
+
+
 def cmd_bridge(a: argparse.Namespace) -> int:
     args = json.loads(a.args) if a.args else {}
     try:
@@ -323,6 +446,12 @@ def cmd_bridge(a: argparse.Namespace) -> int:
         return 1
     print(res if isinstance(res, str) else json.dumps(res, ensure_ascii=False, indent=1))
     return 0
+
+
+def _apply_harness(a: argparse.Namespace) -> None:
+    if getattr(a, "harness", None):
+        os.environ["MIMIC_HARNESS"] = a.harness
+        os.environ.pop("MIMIC_HARNESS_COMMAND", None)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -351,9 +480,11 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--judge", action="store_true", help="сразу позвать судью")
     s.add_argument("--label", help="метка запуска (для отчёта); по умолчанию «cli дата время»")
     s.add_argument("-q", "--quiet", action="store_true")
+    s.add_argument("--harness", help="на этот раз другим агентом: claude | codex | qwen")
     s.set_defaults(fn=cmd_run)
     s = sub.add_parser("judge", help="судья по запускам (id запуска, id кейса или last)")
     s.add_argument("runs", nargs="*")
+    s.add_argument("--harness", help="на этот раз другим агентом: claude | codex | qwen")
     s.set_defaults(fn=cmd_judge)
     s = sub.add_parser("show", help="всё о запуске для разбора: шаги, ошибки, итог, вердикт, пути к скриншотам")
     s.add_argument("run", help="id запуска, id кейса (последний его запуск) или last")
@@ -379,11 +510,36 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("kind", choices=["run", "judge"])
     s.add_argument("run_id")
     s.set_defaults(fn=cmd_worker)
+    s = sub.add_parser("verdict", help="записать вердикт по запуску (так судит агент: ваш харнесс или судья Mimic)")
+    s.add_argument("verdict", choices=["pass", "fail"])
+    s.add_argument("--run", help="id запуска, id кейса или last (внутри судьи Mimic — не нужен)")
+    s.add_argument("--cause", choices=list(engine.CAUSES), help="ok | app | case | mimic | env")
+    s.add_argument("--reason", required=True, help="1–3 предложения: что видно и на каком шаге")
+    s.add_argument("--steps", help="шаги-доказательства через запятую: 3,4")
+    s.add_argument("--checked", help="что проверил на сайте сам")
+    s.set_defaults(fn=cmd_verdict)
+    s = sub.add_parser("finish", help="итог агента-тестировщика (внутри запуска, если агент работает через терминал)")
+    s.add_argument("status", choices=["passed", "failed", "blocked"])
+    s.add_argument("--summary", required=True)
+    s.add_argument("--issue", help="чего не хватило инструментам Mimic")
+    s.set_defaults(fn=cmd_finish)
+    s = sub.add_parser("browser", help="браузер Mimic из терминала: open, snapshot, click, type, screenshot, close…")
+    s.add_argument("action", choices=["open", "snapshot", "click", "type", "press", "select", "scroll", "upload", "wait",
+                                      "navigate", "back", "dialog", "screenshot", "js", "use-tool", "step-shot",
+                                      "step-page", "close"])
+    s.add_argument("rest", nargs="*")
+    s.add_argument("--submit", action="store_true", help="type: нажать Enter после ввода")
+    s.add_argument("--what", help="что это за элемент — для отчёта")
+    s.add_argument("--ref", type=int, help="scroll: до элемента")
+    s.add_argument("--seconds", type=float, help="wait: сколько ждать")
+    s.add_argument("--text", help="dialog: ответ для prompt")
+    s.set_defaults(fn=cmd_browser)
     s = sub.add_parser("bridge", help="сырая команда расширению: mimic bridge tabs")
     s.add_argument("action")
     s.add_argument("args", nargs="?")
     s.set_defaults(fn=cmd_bridge)
     a = p.parse_args(argv)
+    _apply_harness(a)
     try:
         return a.fn(a) or 0
     except (cases.CaseError, runner.RunError, judge.JudgeError) as e:

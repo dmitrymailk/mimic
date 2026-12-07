@@ -38,6 +38,8 @@ def home(tmp_path, monkeypatch) -> Path:
     monkeypatch.delenv("MIMIC_CASES", raising=False)
     monkeypatch.delenv("ZAI_API_KEY", raising=False)
     monkeypatch.delenv("CUSTOM_API_KEY", raising=False)
+    for name in ("MIMIC_HARNESS", "MIMIC_HARNESS_COMMAND", "MIMIC_ROLE", "MIMIC_JUDGE_RUN", "MIMIC_RUN_DIR"):
+        monkeypatch.delenv(name, raising=False)
     bport, pport = free_port(), free_port()
     monkeypatch.setattr(config, "BRIDGE_PORT", bport)
     monkeypatch.setattr(config, "PANEL_PORT", pport)

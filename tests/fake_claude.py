@@ -13,23 +13,32 @@ def auth_loop():
         time.sleep(5)
 
 
-if "--json-schema" in argv:
-    sys.stdin.read()
+prompt = sys.stdin.read()
+cfg = json.loads(open(argv[argv.index("--mcp-config") + 1]).read())
+env = cfg["mcpServers"]["mimic"]["env"]
+run_dir = env["MIMIC_RUN_DIR"]
+
+if env.get("MIMIC_ROLE") == "judge":
+    verdict = {"verdict": "fail", "reason": "Выполненная задача осталась, а невыполненная исчезла (шаг 2).",
+               "evidence_steps": [2], "cause": "app"}
+    print(json.dumps({"type": "system", "subtype": "init", "model": "fake-model",
+                      "mcp_servers": [{"name": "mimic", "status": "connected"}]}), flush=True)
+    if mode == "auth":
+        auth_loop()
     if mode == "judge-garbage":
         print("not json at all")
         sys.exit(0)
-    if mode == "auth":
-        auth_loop()
-    verdict = {"verdict": "fail", "reason": "Выполненная задача осталась, а невыполненная исчезла (шаг 2).",
-               "evidence_steps": [2]}
-    print(json.dumps({"type": "system", "subtype": "init", "model": "fake-model", "mcp_servers": []}))
-    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": json.dumps(verdict),
-                      "structured_output": verdict, "total_cost_usd": 0.01}))
+    final = "Готово."
+    if mode == "judge-text":
+        final = "Итог: " + json.dumps({**verdict, "verdict": "pass", "cause": "ok"}, ensure_ascii=False)
+    else:
+        target = os.path.join(env["MIMIC_JUDGE_RUN"], "verdict.json")
+        prev = json.load(open(target)) if os.path.exists(target) else {}
+        with open(target, "w") as f:
+            json.dump({**prev, "status": "done", **verdict, "checked": "", "by": "judge"}, f, ensure_ascii=False)
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "result": final,
+                      "total_cost_usd": 0.01}), flush=True)
     sys.exit(0)
-
-prompt = sys.stdin.read()
-cfg = json.loads(open(argv[argv.index("--mcp-config") + 1]).read())
-run_dir = cfg["mcpServers"]["mimic"]["env"]["MIMIC_RUN_DIR"]
 
 
 def out(obj):

@@ -39,6 +39,8 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 }
 
 DEFAULT_SETTINGS: dict[str, Any] = {
+    "harness": "claude",
+    "harness_command": "",
     "provider": "claude",
     "model": "",
     "judge_model": "",
@@ -111,6 +113,8 @@ def ensure_home() -> Path:
 
 
 YAML_MAP = {
+    "harness": ("", "harness"),
+    "harness_command": ("", "harness_command"),
     "provider": ("model", "provider"),
     "model": ("model", "agent"),
     "judge_model": ("model", "judge"),
@@ -126,12 +130,20 @@ YAML_MAP = {
 }
 
 CONFIG_TEMPLATE = """# Настройки Mimic этого проекта (в git). Панель и запуски перечитывают файл сами.
-# Личное, что не должно попасть в git (свой адрес API, модель), — в .mimic/config.local.yaml в том же формате:
-# его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
+# Личное, что не должно попасть в git (свой агент, адрес API, модель), — в .mimic/config.local.yaml в том же
+# формате: его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
+
+# Кто проходит кейсы и судит — ваш агент-CLI, как он у вас настроен (подписка, свои ключи, своя модель):
+#   claude — Claude Code · codex — Codex CLI · qwen — Qwen Code
+harness: {harness}
+# Любой другой агент — своей командой (тогда harness не важен). {{prompt}} — текст задания, {{prompt_file}} — путь
+# к нему, {{mcp_config}} — JSON с MCP-сервером mimic (формат Claude Code). Без {{mcp_config}} агент работает с
+# браузером командами bin/mimic browser … — нужен доступ к терминалу. Пример: "gemini --yolo -p {{prompt}}"
+harness_command: {harness_command}
 
 model:
-  # Чем ИИ ведёт браузер и судит. Всё работает через Claude Code CLI (claude -p):
-  #   claude — ваш логин Claude Code, ключи не нужны
+  # Только для harness: claude — на какой модели гонять Claude Code:
+  #   claude — как он у вас настроен (логин), ключи не нужны
   #   glm    — GLM Coding Plan (Z.ai), ключ ZAI_API_KEY
   #   custom — любой Anthropic-совместимый API: base_url ниже, ключ CUSTOM_API_KEY
   provider: {provider}
@@ -166,8 +178,10 @@ def _flat(path: Path) -> dict[str, Any]:
 
     data = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
     flat: dict[str, Any] = {}
+    if not isinstance(data, dict):
+        return flat
     for key, (section, name) in YAML_MAP.items():
-        sec = data.get(section) if isinstance(data, dict) else None
+        sec = data if not section else data.get(section)
         if isinstance(sec, dict) and name in sec and sec[name] is not None:
             flat[key] = sec[name]
     return flat
@@ -206,8 +220,13 @@ def load_settings() -> dict[str, Any]:
     data = _read_raw()
     out = dict(DEFAULT_SETTINGS)
     out.update({k: v for k, v in data.items() if k in DEFAULT_SETTINGS})
-    for k in ("model", "judge_model", "effort", "custom_base_url", "viewport"):
+    for k in ("model", "judge_model", "effort", "custom_base_url", "viewport", "harness_command"):
         out[k] = str(out[k] or "").strip()
+    if os.environ.get("MIMIC_HARNESS"):
+        out["harness"], out["harness_command"] = os.environ["MIMIC_HARNESS"], ""
+    if os.environ.get("MIMIC_HARNESS_COMMAND"):
+        out["harness_command"] = os.environ["MIMIC_HARNESS_COMMAND"]
+    out["harness"] = str(out["harness"] or "claude").strip().lower()
     for k in ("auto_judge", "keep_tab", "self_tools"):
         out[k] = bool(out[k])
     if out["provider"] not in PROVIDERS:

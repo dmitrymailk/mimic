@@ -33,7 +33,7 @@
 				<li><b>Настройки:</b> {d.config.error}</li>
 			{/if}
 			{#if d.engine.error}
-				<li><b>Модель:</b> {d.engine.error}. Настройки — <code class="font-mono">{d.config.path}</code>
+				<li><b>Агент:</b> {d.engine.error}. Настройки — <code class="font-mono">{d.config.path}</code>
 					<CopyBtn text={d.config.path} />, ключи — <code class="font-mono">{d.config.secrets}</code>; агент поправит их, если попросить.</li>
 			{/if}
 		</ol>

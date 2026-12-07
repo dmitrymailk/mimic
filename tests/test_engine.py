@@ -1,6 +1,7 @@
+import json
 from pathlib import Path
 
-from mimic import config, engine
+from mimic import config, engine, runner
 
 
 def _settings(**kw):
@@ -13,7 +14,7 @@ def test_claude_provider_uses_login(home, monkeypatch):
     monkeypatch.setenv("MIMIC_CLAUDE_BIN", "/bin/echo")
     eng = engine.resolve(_settings(), {})
     assert eng["error"] is None and eng["env"] == {} and eng["model"] == ""
-    cmd = engine.driver_cmd(eng, "SYS", Path("/tmp/mcp.json"))
+    cmd = engine.launch(eng, "driver", Path("/tmp/mcp.json"), "SYS", "P")["cmd"]
     assert cmd[:2] == ["/bin/echo", "-p"]
     assert "--model" not in cmd
     for flag in ("--strict-mcp-config", "--no-session-persistence"):
@@ -36,7 +37,7 @@ def test_glm_needs_key_and_sets_env(home, monkeypatch):
     assert env["ANTHROPIC_BASE_URL"] == "https://api.z.ai/api/anthropic"
     assert env["ANTHROPIC_AUTH_TOKEN"] == "k"
     assert "ANTHROPIC_API_KEY" not in env
-    cmd = engine.driver_cmd(eng, "SYS", Path("/tmp/mcp.json"))
+    cmd = engine.launch(eng, "driver", Path("/tmp/mcp.json"), "SYS", "P")["cmd"]
     assert cmd[cmd.index("--model") + 1] == "glm-5.3-flash"
 
 
@@ -48,10 +49,9 @@ def test_vision_rules(home, monkeypatch):
     assert eng["vision"] is True
     eng = engine.resolve(_settings(vision="off"), {})
     assert eng["vision"] is False
-    judge = engine.judge_cmd(engine.resolve(_settings(), {}), "S", Path("/tmp/run"))
-    assert judge[judge.index("--tools") + 1] == "Read" and "--json-schema" in judge
-    judge = engine.judge_cmd(eng, "S", Path("/tmp/run"))
-    assert judge[judge.index("--tools") + 1] == ""
+    spec = engine.launch(engine.resolve(_settings(), {}), "judge", Path("/tmp/mcp.json"), "S", "P")
+    assert spec["cmd"][spec["cmd"].index("--tools") + 1] == "" and "--json-schema" not in spec["cmd"]
+    assert spec["cmd"][spec["cmd"].index("--allowedTools") + 1] == "mcp__mimic" and spec["stdin"] == "P"
 
 
 def test_custom_provider_validation(home, monkeypatch):
@@ -73,3 +73,80 @@ def test_mcp_config_points_to_run(home, tmp_path):
     assert cfg["env"]["MIMIC_RUN_DIR"] == str(tmp_path)
     assert cfg["env"]["MIMIC_VIEWPORT"] == "1280x800"
     assert cfg["env"]["MIMIC_BRIDGE_PORT"] == str(config.BRIDGE_PORT)
+
+
+def _mcp_file(tmp_path):
+    path = tmp_path / "mcp.json"
+    path.write_text(json.dumps(engine.mcp_config(tmp_path, "https://a", True, "")))
+    return path
+
+
+def test_codex_harness(home, monkeypatch, tmp_path):
+    monkeypatch.setenv("MIMIC_CODEX_BIN", "/bin/echo")
+    eng = engine.resolve(_settings(harness="codex"), {})
+    assert eng["error"] is None and eng["label"] == "Codex" and eng["tools_via"] == "mcp"
+    spec = engine.launch(eng, "judge", _mcp_file(tmp_path), "SYS", "P")
+    cmd = spec["cmd"]
+    assert cmd[:2] == ["/bin/echo", "exec"] and cmd[-1] == "-" and spec["stream"] == "codex"
+    assert cmd[cmd.index("-s") + 1] == "read-only" and cmd[cmd.index("--disable") + 1] == "shell_tool"
+    joined = " ".join(cmd)
+    assert 'mcp_servers.mimic.default_tools_approval_mode="approve"' in joined
+    assert "mcp_servers.mimic.env={" in joined and "MIMIC_RUN_DIR = " in joined
+    assert spec["stdin"].startswith("SYS") and spec["stdin"].endswith("P")
+
+
+def test_qwen_harness(home, monkeypatch, tmp_path):
+    monkeypatch.setenv("MIMIC_QWEN_BIN", "/bin/echo")
+    eng = engine.resolve(_settings(harness="qwen"), {})
+    spec = engine.launch(eng, "driver", _mcp_file(tmp_path), "SYS", "P")
+    cmd = spec["cmd"]
+    assert cmd[cmd.index("-o") + 1] == "stream-json" and spec["stream"] == "claude"
+    assert cmd[cmd.index("--allowed-mcp-server-names") + 1] == "mimic"
+    cfg = json.loads(Path(cmd[cmd.index("--mcp-config") + 1]).read_text())
+    assert cfg["mcpServers"]["mimic"]["trust"] is True
+
+
+def test_custom_harness_command(home, tmp_path):
+    eng = engine.resolve(_settings(harness_command="/bin/echo --yolo -p {prompt}"), {})
+    assert eng["harness"] == "custom" and eng["tools_via"] == "shell" and eng["error"] is None
+    spec = engine.launch(eng, "driver", _mcp_file(tmp_path), "SYS", "TASK")
+    assert spec["cmd"][:3] == ["/bin/echo", "--yolo", "-p"] and spec["cmd"][3].endswith("TASK") and spec["stdin"] == ""
+    eng = engine.resolve(_settings(harness_command="/bin/cat --mcp {mcp_config}"), {})
+    assert eng["tools_via"] == "mcp"
+    spec = engine.launch(eng, "driver", _mcp_file(tmp_path), "SYS", "TASK")
+    assert spec["cmd"][-1].endswith("mcp.json") and spec["stdin"].endswith("TASK")
+    assert "не найдена" in engine.resolve(_settings(harness_command="nope-agent -p {prompt}"), {})["error"]
+    assert "неизвестный" in engine.resolve(_settings(harness="foo"), {})["error"]
+
+
+def test_wrapper_sets_run_env(home, tmp_path):
+    mcp = engine.mcp_config(tmp_path, "https://a", True, "", role="judge", judge_of=tmp_path)
+    text = engine.write_wrapper(tmp_path, mcp).read_text()
+    assert "export MIMIC_ROLE=judge" in text and f"export MIMIC_RUN_DIR={tmp_path}" in text and "-m mimic" in text
+
+
+def test_codex_events():
+    lines = [
+        {"type": "thread.started", "thread_id": "x"},
+        {"type": "item.completed", "item": {"id": "i0", "type": "agent_message", "text": "Открываю"}},
+        {"type": "item.started", "item": {"id": "i1", "type": "mcp_tool_call", "server": "mimic", "tool": "open",
+                                          "arguments": {"url": "https://a"}}},
+        {"type": "item.completed", "item": {"id": "i1", "type": "mcp_tool_call", "tool": "open", "status": "completed",
+                                            "result": {"content": [{"type": "text", "text": "Страница открыта."}]}}},
+        {"type": "item.completed", "item": {"id": "i2", "type": "mcp_tool_call", "tool": "snapshot", "status": "failed",
+                                            "result": None, "error": {"message": "нужно подтверждение"}}},
+        {"type": "turn.completed", "usage": {"input_tokens": 10}},
+        {"type": "turn.failed", "error": {"message": "лимит"}},
+    ]
+    evs = [e for line in lines for e in runner.parse_line("codex", json.dumps(line))]
+    assert [e["kind"] for e in evs] == ["init", "text", "tool", "result", "result", "end", "end"]
+    assert evs[2]["name"] == "open" and evs[3]["text"] == "Страница открыта." and not evs[3]["error"]
+    assert evs[4]["error"] and evs[4]["text"] == "нужно подтверждение"
+    assert evs[5]["ok"] and not evs[6]["ok"] and evs[6]["error"] == "лимит"
+    assert runner.parse_line("text", "  строка  ") == [{"kind": "text", "text": "строка"}]
+    assert runner.parse_line("codex", "не json") == []
+
+
+def test_harness_from_env(home, monkeypatch):
+    monkeypatch.setenv("MIMIC_HARNESS", "codex")
+    assert config.load_settings()["harness"] == "codex"

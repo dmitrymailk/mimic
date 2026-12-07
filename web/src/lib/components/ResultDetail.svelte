@@ -9,6 +9,10 @@
 	const r = $derived(d?.run);
 	const steps = $derived(d?.steps || []);
 	const tr = $derived(d?.transcript || []);
+	const jsteps = $derived(d?.judge_steps || []);
+	const jtr = $derived(d?.judge_transcript || []);
+	let siteOpen = $state(false);
+	let atJ = $state(null);
 	const j = $derived(r?.verdict);
 	const active = $derived(ACTIVE.has(v.status));
 	let shotsOpen = $state(true);
@@ -28,16 +32,26 @@
 		<div class="mb-3 rounded-xl px-4 py-3 ring-1 {j.verdict === 'pass' ? 'bg-emerald-50 ring-emerald-200 dark:bg-emerald-950/40 dark:ring-emerald-900' : 'bg-rose-50 ring-rose-200 dark:bg-rose-950/40 dark:ring-rose-900'}">
 			<div class="flex flex-wrap items-baseline gap-x-2 gap-y-1 text-[13px] font-semibold {j.verdict === 'pass' ? 'text-emerald-800 dark:text-emerald-300' : 'text-rose-800 dark:text-rose-300'}">
 				<span>Вердикт судьи: {j.verdict === "pass" ? "✓ тест пройден" : "✗ тест не пройден"}</span>
-				<span class="text-[11px] font-normal text-slate-500">{clock(j.at)} · {j.model}{j.vision ? " · смотрел скриншоты" : " · по тексту страниц"}</span>
+				<span class="text-[11px] font-normal text-slate-500">{clock(j.at)} · {j.by === "agent" ? "вынес агент обвязки" : j.engine || j.model}{j.by !== "agent" && j.vision === false ? " · без картинок" : ""}</span>
 				<span class="ml-auto"><CopyBtn text={judgeText} label="⧉ ответ судьи" /></span>
 			</div>
 			<div class="mt-1 text-[13px] leading-snug text-slate-800 dark:text-slate-100">{j.reason}</div>
+			{#if j.checked}
+				<div class="mt-1 text-[12px] leading-snug text-slate-600 dark:text-slate-300"><b class="font-semibold">Проверил на сайте:</b> {j.checked}</div>
+			{/if}
 			{#if j.evidence_steps?.length}
 				<div class="mt-1.5 flex flex-wrap items-center gap-1 text-[11px] text-slate-500">доказательства:
 					{#each j.evidence_steps as n (n)}<button onclick={() => jump(n)} class="rounded-md border border-slate-300 bg-white/70 px-1.5 hover:bg-white dark:border-slate-600 dark:bg-slate-900/40">шаг {n}</button>{/each}
 				</div>
 			{/if}
 		</div>
+	{#if jsteps.length}
+		<div class="-mt-1 mb-3">
+			<button class="mb-1.5 text-[12px] font-semibold text-slate-500 hover:text-slate-800 dark:hover:text-slate-200" onclick={() => (siteOpen = !siteOpen)}>
+				{siteOpen ? "▾" : "▸"} Что судья смотрел на сайте · {jsteps.length}</button>
+			{#if siteOpen}<StepsSlider runId={v.id} steps={jsteps} bind:at={atJ} />{/if}
+		</div>
+	{/if}
 	{:else if j && ["queued", "judging"].includes(j.status)}
 		<div class="mb-3 rounded-xl bg-violet-50 px-4 py-2.5 text-[12.5px] text-violet-900 ring-1 ring-violet-200 dark:bg-violet-950/40 dark:text-violet-200 dark:ring-violet-900">
 			{j.status === "queued" ? "Судья в очереди…" : "Судья смотрит запись запуска…"}</div>
@@ -74,19 +88,28 @@
 			{#if shotsOpen}<StepsSlider runId={v.id} {steps} bind:at />{/if}
 		</div>
 	{/if}
+	{#snippet trace(list)}
+		<ol class="scroll-thin mt-1 max-h-[420px] space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 text-[12.5px] dark:border-slate-700 dark:bg-slate-900">
+			{#each list as e, k (k)}
+				{#if e.kind === "text"}<li class="whitespace-pre-wrap rounded bg-slate-50 px-2 py-1 dark:bg-slate-800">💬 {e.text}</li>
+				{:else if e.kind === "tool"}<li class="font-mono text-[11.5px] text-violet-700 dark:text-violet-300">→ {e.name}({args(e.input)})</li>
+				{:else if e.kind === "result"}<li class="truncate font-mono text-[11px] {e.error ? 'text-rose-600' : 'text-slate-500'}" title={e.text}>{e.error ? "✗" : "✓"} {(e.text || "").split("\n")[0]}</li>
+				{:else if e.kind === "retry"}<li class="text-[11px] text-amber-600">↻ API: {e.error} (HTTP {e.status}), попытка {e.attempt}/{e.max}</li>
+				{:else if e.kind === "init"}<li class="text-[11px] text-slate-400">{e.model ? `модель ${e.model}` : "старт"}{e.mcp ? ` · MCP ${e.mcp}` : ""}</li>
+				{:else if e.kind === "end"}<li class="text-[11px] text-slate-400">конец{e.turns ? ` · ходов ${e.turns}` : ""}{e.cost_usd ? ` · $${e.cost_usd.toFixed(3)}` : ""}{e.error ? ` · ${e.error}` : ""}</li>{/if}
+			{/each}
+		</ol>
+	{/snippet}
 	{#if tr.length}
 		<details>
 			<summary class="py-0.5 text-[12px] text-slate-500 hover:text-slate-800">для отладки: ход агента — {tr.filter((e) => e.kind === "tool").length} действий, мысли и ответы инструментов</summary>
-			<ol class="scroll-thin mt-1 max-h-[420px] space-y-1 overflow-y-auto rounded-lg border border-slate-200 bg-white p-2 text-[12.5px] dark:border-slate-700 dark:bg-slate-900">
-				{#each tr as e, k (k)}
-					{#if e.kind === "text"}<li class="whitespace-pre-wrap rounded bg-slate-50 px-2 py-1 dark:bg-slate-800">💬 {e.text}</li>
-					{:else if e.kind === "tool"}<li class="font-mono text-[11.5px] text-violet-700 dark:text-violet-300">→ {e.name}({args(e.input)})</li>
-					{:else if e.kind === "result"}<li class="truncate font-mono text-[11px] {e.error ? 'text-rose-600' : 'text-slate-500'}" title={e.text}>{e.error ? "✗" : "✓"} {(e.text || "").split("\n")[0]}</li>
-					{:else if e.kind === "retry"}<li class="text-[11px] text-amber-600">↻ API: {e.error} (HTTP {e.status}), попытка {e.attempt}/{e.max}</li>
-					{:else if e.kind === "init"}<li class="text-[11px] text-slate-400">модель {e.model} · MCP {e.mcp}</li>
-					{:else if e.kind === "end"}<li class="text-[11px] text-slate-400">конец · ходов {e.turns ?? "—"}{e.cost_usd ? ` · $${e.cost_usd.toFixed(3)}` : ""}{e.error ? ` · ${e.error}` : ""}</li>{/if}
-				{/each}
-			</ol>
+			{@render trace(tr)}
+		</details>
+	{/if}
+	{#if jtr.length}
+		<details>
+			<summary class="py-0.5 text-[12px] text-slate-500 hover:text-slate-800">для отладки: ход судьи — {jtr.filter((e) => e.kind === "tool").length} действий</summary>
+			{@render trace(jtr)}
 		</details>
 	{/if}
 {/if}

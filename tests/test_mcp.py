@@ -72,7 +72,7 @@ def test_mcp_tools_record_steps(bridge, home, tmp_path):
         assert steps[1]["caption"] == "Клик: кнопка Добавить"
         assert (run_dir / steps[1]["shot"]).exists() and (run_dir / steps[1]["thumb"]).exists()
         assert (run_dir / "pages" / "002.txt").read_text().startswith("URL: http://example.test/")
-        assert json.loads((run_dir / "tab.json").read_text()) == {"tab": 77}
+        assert json.loads((run_dir / "tab.json").read_text())["tab"] == 77
 
         c.tool("type", ref=2, text="Купить молоко", submit=True, what="поле задачи")
         assert bridge.state["typed"] == "Купить молоко"
@@ -169,3 +169,57 @@ def test_dialog_step_gets_drawn_screenshot(bridge, home):
         assert all(s["shot"] for s in steps)
     finally:
         c.close()
+
+
+def test_judge_role_tools_and_verdict(bridge, home):
+    from PIL import Image as PILImage
+
+    run_dir = config.runs_dir() / "20261207-140000-demo-jdg1"
+    (run_dir / "steps").mkdir(parents=True)
+    (run_dir / "pages").mkdir()
+    (run_dir / "run.json").write_text(json.dumps({"id": run_dir.name, "case": {"title": "Демо"}}))
+    PILImage.new("RGB", (40, 30), (10, 200, 10)).save(run_dir / "steps" / "001.jpg")
+    (run_dir / "pages" / "001.txt").write_text("URL: x\nЗадача «Купить молоко» в списке", encoding="utf-8")
+    (run_dir / "steps.jsonl").write_text(json.dumps({"n": 1, "caption": "Клик: Добавить", "shot": "steps/001.jpg",
+                                                     "page": "pages/001.txt"}, ensure_ascii=False) + "\n")
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent), MIMIC_RUN_DIR=str(run_dir / "judge"),
+               MIMIC_ROLE="judge", MIMIC_JUDGE_RUN=str(run_dir), MIMIC_START_URL="", MIMIC_VISION="1",
+               MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    c = Client(env)
+    try:
+        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": {"name": "t", "version": "1"}})
+        c.send("notifications/initialized", notify=True)
+        names = {t["name"] for t in c.send("tools/list")["tools"]}
+        assert {"step_screenshot", "step_page", "verdict", "open", "snapshot"} <= names
+        assert not {"finish", "upload", "save_tool"} & names
+        page = c.tool("step_page", n=1)
+        assert "Купить молоко" in page["content"][0]["text"]
+        shot = c.tool("step_screenshot", n=1)
+        assert any(part["type"] == "image" for part in shot["content"])
+        assert c.tool("step_page", n=9).get("isError")
+        out = c.tool("verdict", verdict="pass", reason="Задача видна на шаге 1", cause="ok", evidence_steps=[1],
+                     checked="")
+        assert "Вердикт записан" in out["content"][0]["text"]
+        v = json.loads((run_dir / "verdict.json").read_text())
+        assert v["status"] == "done" and v["verdict"] == "pass" and v["evidence_steps"] == [1] and v["by"] == "judge"
+        c.tool("open", url="http://example.test/")
+        assert (run_dir / "judge" / "steps.jsonl").exists() and not (run_dir / "result.json").exists()
+    finally:
+        c.close()
+
+
+def test_terminal_browser_keeps_tab_between_calls(bridge, home):
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent),
+               MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    env.pop("MIMIC_RUN_DIR", None)
+    run = lambda *a: subprocess.run([sys.executable, "-m", "mimic", "browser", *a], cwd=config.REPO, env=env,  # noqa: E731
+                                    capture_output=True, text=True, timeout=60)
+    out = run("open", "http://example.test/")
+    assert out.returncode == 0 and "[2] input" in out.stdout, out.stderr
+    assert json.loads((home / "browser.json").read_text())["tab"] == 77
+    out = run("click", "1", "кнопка", "Добавить")
+    assert out.returncode == 0 and "Готово" in out.stdout, out.stderr
+    out = run("screenshot")
+    assert out.returncode == 0 and "Снимок экрана:" in out.stdout
+    assert run("close").returncode == 0 and not (home / "browser.json").exists()
+    assert any(a == "close" for a, _ in bridge.calls)

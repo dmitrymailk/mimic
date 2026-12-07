@@ -138,7 +138,7 @@ class App:
 
     def health(self) -> dict[str, Any]:
         b = self.bridge.health() if self.bridge else {"extension": False}
-        return {**b, "bridge": self.bridge is not None, "claude": engine.claude_info(),
+        return {**b, "bridge": self.bridge is not None, "harness": engine.harness_info(),
                 "extension_expected": _extension_version()}
 
     def state(self) -> dict[str, Any]:
@@ -163,7 +163,8 @@ class App:
             "version": __version__,
             "web_build": web_build(),
             "health": self.health(),
-            "engine": {k: eng[k] for k in ("provider", "model", "judge_model", "driver_vision", "vision", "error", "label")},
+            "engine": {k: eng.get(k) for k in ("harness", "title", "provider", "model", "judge_model", "driver_vision",
+                                               "vision", "error", "label", "tools_via")},
             "settings": settings,
             "config": {"path": str(config.settings_path()), "error": config.config_error(),
                        "secrets": str(config.secrets_path())},
@@ -324,12 +325,13 @@ def make_handler(app: App, port: int):
                 self._json(200, runner.list_runs(limit=50, case_id=m.group(1)))
             elif m := re.fullmatch(r"/api/runs/([^/]+)", path):
                 rid = m.group(1)
-                self._json(200, {"run": runner.load(rid), "steps": runner.steps(rid), "transcript": runner.transcript(rid)})
+                self._json(200, {"run": runner.load(rid), "steps": runner.steps(rid), "transcript": runner.transcript(rid),
+                                 "judge_steps": runner.judge_steps(rid), "judge_transcript": runner.judge_transcript(rid)})
             elif m := re.fullmatch(r"/api/runs/([^/]+)/page/(\d+)", path):
                 self._send(200, runner.page_text(m.group(1), int(m.group(2))).encode(), "text/plain; charset=utf-8")
             elif m := re.fullmatch(r"/api/cases/([^/]+)", path):
                 self._json(200, cases.load(m.group(1)))
-            elif m := re.fullmatch(r"/files/runs/([^/]+)/((?:steps|pages)/[^/]+)", path):
+            elif m := re.fullmatch(r"/files/runs/([^/]+)/((?:judge/)?(?:steps|pages)/[^/]+)", path):
                 self._file(_safe_join(runner.run_dir(m.group(1)), m.group(2)), "max-age=86400")
             elif path == "/report.html":
                 q = urllib.parse.parse_qs(urllib.parse.urlsplit(self.path).query)

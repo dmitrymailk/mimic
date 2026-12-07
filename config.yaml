@@ -1,10 +1,18 @@
 # Настройки Mimic этого проекта (в git). Панель и запуски перечитывают файл сами.
-# Личное, что не должно попасть в git (свой адрес API, модель), — в .mimic/config.local.yaml в том же формате:
-# его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
+# Личное, что не должно попасть в git (свой агент, адрес API, модель), — в .mimic/config.local.yaml в том же
+# формате: его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
+
+# Кто проходит кейсы и судит — ваш агент-CLI, как он у вас настроен (подписка, свои ключи, своя модель):
+#   claude — Claude Code · codex — Codex CLI · qwen — Qwen Code
+harness: "claude"
+# Любой другой агент — своей командой (тогда harness не важен). {prompt} — текст задания, {prompt_file} — путь
+# к нему, {mcp_config} — JSON с MCP-сервером mimic (формат Claude Code). Без {mcp_config} агент работает с
+# браузером командами bin/mimic browser … — нужен доступ к терминалу. Пример: "gemini --yolo -p {prompt}"
+harness_command: ""
 
 model:
-  # Чем ИИ ведёт браузер и судит. Всё работает через Claude Code CLI (claude -p):
-  #   claude — ваш логин Claude Code, ключи не нужны
+  # Только для harness: claude — на какой модели гонять Claude Code:
+  #   claude — как он у вас настроен (логин), ключи не нужны
   #   glm    — GLM Coding Plan (Z.ai), ключ ZAI_API_KEY
   #   custom — любой Anthropic-совместимый API: base_url ниже, ключ CUSTOM_API_KEY
   provider: "claude"

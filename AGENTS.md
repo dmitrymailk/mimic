@@ -11,8 +11,8 @@ Mimic — ИИ в роли пользователя: проходит UI-сце�
 |---|---|---|
 | `cases/*.yaml` | кейсы проекта (формат — ниже) | да |
 | `tools/*.json` | инструменты, которые агент-тестировщик написал себе сам | да |
-| `config.yaml` | настройки проекта: модель, параллельность, лимиты | да |
-| `.mimic/config.local.yaml` | личные переопределения того же формата (свой адрес API, модель) | нет |
+| `config.yaml` | настройки проекта: агент-CLI, параллельность, лимиты | да |
+| `.mimic/config.local.yaml` | личные переопределения того же формата (свой агент, адрес API, модель) | нет |
 | `.mimic/secrets.env` | ключи: `ZAI_API_KEY=…`, `CUSTOM_API_KEY=…` (права 600) | нет |
 | `.mimic/runs/`, `.mimic/batches/` | запуски: скриншоты шагов, текст страниц, ход агента, вердикты | нет |
 | `.mcp.json`, `.claude/skills/mimic/` | инструменты браузера и навык для харнесса, открытого в этой папке | да |
@@ -20,17 +20,20 @@ Mimic — ИИ в роли пользователя: проходит UI-сце�
 
 ## Человек просит установить
 
-1. Нужны Python 3.10+ и Claude Code CLI (`claude`): на нём работают агент-тестировщик и судья (модель — любая из
-   `config.yaml`). Нет — предложи поставить и спроси разрешения.
+1. Нужны Python 3.10+ и агент-CLI, которым Mimic будет проходить кейсы и судить: Claude Code (`claude`), Codex
+   (`codex`), Qwen Code (`qwen`) — или любой другой, своей командой. Mimic запускает его без интерфейса как есть: с
+   подпиской или ключами человека, его моделью. Обычно это тот же CLI, в котором работаешь ты.
 2. `./install.sh` — `.venv`, `.mimic/`, запуск панели http://127.0.0.1:17366. Идемпотентный; `--no-open` — не
    открывать браузер. Панель работает, пока её не остановят (`bin/mimic down`); после перезагрузки — `bin/mimic up`.
 3. Расширение ставит только человек: `chrome://extensions` → «Режим разработчика» → «Загрузить распакованное» →
    папка `extension`. Значок покажет ON. Дальше расширение обновляется само. Предупреди: оно управляет вкладками
    этого браузера по командам с этого компьютера; надёжнее отдельный профиль Chrome.
-4. Модель — в `config.yaml` → `model` (или в `.mimic/config.local.yaml`, если это личное): `provider: claude` (логин
-   Claude Code, ничего не нужно), `glm` (GLM Coding Plan, ключ `ZAI_API_KEY`), `custom` (Anthropic-совместимый API:
-   `base_url`, модель `agent`, ключ `CUSTOM_API_KEY`). Ключ человек вписывает в `.mimic/secrets.env` сам; в чат его
-   не проси и в вывод не печатай. `bin/mimic config` — что выбрано.
+4. Агент — `harness:` в `.mimic/config.local.yaml` (личное) или в `config.yaml` (для всей команды): `claude`,
+   `codex` или `qwen` — впиши тот CLI, в котором работаешь сам. Другой агент — `harness_command` с `{prompt}`
+   (пример — в `config.yaml`). Только для `claude` можно подменить модель в `model:`: `glm` (GLM Coding Plan, ключ
+   `ZAI_API_KEY`) или `custom` (Anthropic-совместимый API: `base_url`, модель `agent`, ключ `CUSTOM_API_KEY`). Ключ
+   человек вписывает в `.mimic/secrets.env` сам; в чат его не проси и в вывод не печатай. `bin/mimic config` — что
+   выбрано; разово другим агентом — `bin/mimic run|judge … --harness codex`.
 5. Проверка: `bin/mimic run demo-add-task --judge` → «судья: ✓». Демо-кейсы ходят на встроенную страницу
    `{panel}/demo/todo.html`, в ней нарочно есть баг — `demo-clear-completed` должен упасть.
 6. Спроси, какой сайт тестировать, напиши 3–5 кейсов в `cases/`, запусти один, покажи итог в панели.
@@ -60,13 +63,22 @@ timeout_min: 10
 Человек всё делает через тебя; панель ему — чтобы смотреть глазами. Увидел плохой запуск — пришлёт ID («⧉ ID»):
 
 ```bash
-bin/mimic show <id>          # кейс, шаги с ошибками, итог агента, жалоба на Mimic, вердикт и причина, пути к скриншотам
-bin/mimic run <кейс…> [--judge] [--label метка]   # all — все кейсы
-bin/mimic judge <id | кейс | last>
+bin/mimic show <id>          # кейс, шаги с ошибками, итог агента, жалоба на Mimic, вердикт, что судья смотрел на сайте
+bin/mimic run <кейс…> [--judge] [--label метка] [--harness codex]   # all — все кейсы
+bin/mimic judge <id | кейс | last> [--harness codex]
+bin/mimic verdict pass|fail --run <id> --cause app --reason "…" [--steps 3,4]   # вердикт выносишь ты сам
+bin/mimic browser open <url> | snapshot | click <ref> | type <ref> <текст> | screenshot | close   # браузер из терминала
 bin/mimic issues [--all]     # открытые жалобы на инструменты Mimic; закрывается, когда кейс проходит без неё
 bin/mimic report [--label метка]  # сводный HTML со скриншотами
 bin/mimic status | config | runs | cases
 ```
+
+**Судья** — тот же агент-CLI в роли судьи. Ему говорят, куда смотреть: кейс, итог тестировщика, список шагов с
+текстом страниц. Он открывает скриншоты шагов (`step_screenshot`, `step_page`), а если по записи не понять — сам идёт
+на сайт в браузере Mimic и смотрит (формы не отправляет, данные не меняет). Вердикт записывает инструментом
+`verdict`: pass/fail, причина, шаги-доказательства и что проверял на сайте. Его шаги на сайте лежат в
+`.mimic/runs/<id>/judge/` и видны в панели. Судить можешь и ты сам: `bin/mimic show <id>`, при необходимости браузер,
+потом `bin/mimic verdict`.
 
 Причина в вердикте судьи подсказывает, что чинить: `app` — баг приложения (сообщи человеку), `case` — поправь YAML
 кейса, `mimic` — доработай Mimic (ниже), `env` — сеть, вход, капча.
@@ -93,9 +105,20 @@ CORS) и не выводи окна вперёд без просьбы чело�
 Chrome + extension/  ⇄  мост 127.0.0.1:17365  ⇄  bin/mimic serve (панель 127.0.0.1:17366, планировщик, надзиратель)
                               ▲                          │ запуск кейса: python -m mimic worker run <id>
                               │                          ▼
-                       mimic mcp (stdio)  ◀──  claude -p (агент-тестировщик)  → .mimic/runs/<id>/
-                                               claude -p --json-schema (судья) → verdict.json
+                       mimic mcp (stdio)  ◀──  агент-CLI: тестировщик  → .mimic/runs/<id>/ (steps, result.json)
+                       или bin/mimic browser     тот же агент: судья    → .mimic/runs/<id>/judge/ и verdict.json
 ```
+
+Агент-CLI (`harness`) запускается без интерфейса и получает браузер так:
+
+| harness | запуск | браузер | чего у агента нет |
+|---|---|---|---|
+| `claude` | `claude -p --output-format stream-json --system-prompt …` | `--mcp-config` + `--strict-mcp-config` | `--tools ""`: ни терминала, ни файлов; `--setting-sources local` — без личного `CLAUDE.md` |
+| `codex` | `codex exec --json --ephemeral -s read-only -` | `-c mcp_servers.mimic.…` + `default_tools_approval_mode="approve"`; конфиг человека не меняется | `--disable shell_tool` |
+| `qwen` | `qwen -p … -o stream-json` | `--mcp-config` (`trust: true`) + `--allowed-mcp-server-names mimic` | `--approval-mode default`: всё, что требует подтверждения, без интерфейса отклоняется |
+| своя команда | `harness_command`, `{prompt}` / `{prompt_file}` | `{mcp_config}` — или команды `<запуск>/mimic browser …` (обёртка с переменными запуска) | то, что не даёт его команда — решает человек |
+
+Страницы сайтов — чужой текст: агенту в запуске не нужны терминал и файлы, не давай их без нужды.
 
 - `mimic/bridge.py` — мост: команды по токену `.mimic/bridge.token`, расширение забирает их long-poll'ом; запросы
   со страниц отклоняются; второй браузер получает 409; отпечаток файлов `extension/` → расширение само
@@ -105,12 +128,14 @@ Chrome + extension/  ⇄  мост 127.0.0.1:17365  ⇄  bin/mimic serve (пан
   затишья. Перед кликом — проверка, что элемент не движется; координаты — в видимой области (`visualViewport`) и с
   калибровкой: на каждом сайте Mimic один раз шлёт движение мыши и узнаёт, как Chrome масштабирует ввод (на
   мобильной эмуляции это 1,5–1,75 — без поправки тапы уходят мимо).
-- `mimic/mcp_server.py` — инструменты агента; с `MIMIC_RUN_DIR` пишет шаги и добавляет `finish`; без него —
-  интерактивный режим для харнесса (видимая вкладка).
-- `mimic/runner.py` — запуск `claude -p --strict-mcp-config --tools "" --setting-sources local` в своей группе
-  процессов (стоп, таймаут, обрыв при 401/403); `--setting-sources local` не пускает в запуск личный `CLAUDE.md`
-  человека. `mimic/judge.py` — судья. `mimic/batches.py` — запуски-пачки. `mimic/engine.py` — провайдеры: адрес и
-  ключ получают только процессы Mimic.
+- `mimic/mcp_server.py` — инструменты агента; с `MIMIC_RUN_DIR` пишет шаги и добавляет `finish`; с
+  `MIMIC_ROLE=judge` — инструменты судьи (`step_screenshot`, `step_page`, `verdict`, браузер без `upload`), шаги — в
+  `judge/`; без `MIMIC_RUN_DIR` — интерактивный режим для харнесса (видимая вкладка). `bin/mimic browser` вызывает те
+  же инструменты из терминала (вкладка запоминается в `.mimic/browser.json` или `tab.json` запуска).
+- `mimic/engine.py` — выбор агента-CLI и его команда (таблица выше); провайдеры для `claude`: адрес и ключ получают
+  только процессы Mimic. `mimic/runner.py` — запуск агента в своей группе процессов (стоп, таймаут, обрыв при
+  401/403), разбор его вывода в ход агента (`stream-json` Claude/Qwen, `--json` Codex, текст — остальные).
+  `mimic/judge.py` — судья. `mimic/batches.py` — запуски-пачки.
 - `mimic/server.py` — API панели, `web/dist`, `/demo/`, файлы запусков; надзиратель перезапускает сервер при правке
   `mimic/*.py` (после текущих запусков) и пересобирает фронт при правке `web/src`; страница перезагружается сама.
 

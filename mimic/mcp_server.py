@@ -19,6 +19,9 @@ from mimic import toolbox
 from mimic.bridge import BridgeError, call
 from mimic.browser import ActionError, Tab, describe, dialog_shot, save_shot
 
+ROLE = os.environ.get("MIMIC_ROLE") or "driver"
+JUDGE_RUN = Path(os.environ["MIMIC_JUDGE_RUN"]) if os.environ.get("MIMIC_JUDGE_RUN") else None
+
 INSTRUCTIONS = (
     "Инструменты Mimic управляют настоящей вкладкой браузера человека через расширение Mimic. "
     "Начинай со snapshot: он даёт текст страницы и элементы с номерами [ref]. Номера бери только из "
@@ -73,11 +76,13 @@ class Recorder:
         self.n = sum(1 for _ in self.steps.open()) if self.steps.exists() else 0
         self.last_png: bytes | None = None
         self.t0 = time.time()
-        self.run_id = run_dir.name
-        try:
-            self.title = json.loads((run_dir / "run.json").read_text()).get("case", {}).get("title", self.run_id)
-        except (OSError, ValueError):
-            self.title = self.run_id
+        self.run_id = os.environ.get("MIMIC_STATUS_ID") or run_dir.name
+        self.title = os.environ.get("MIMIC_TITLE") or ""
+        if not self.title:
+            try:
+                self.title = json.loads((run_dir / "run.json").read_text()).get("case", {}).get("title", self.run_id)
+            except (OSError, ValueError):
+                self.title = self.run_id
 
     def record(self, tab: Tab | None, action: str, caption: str, args: dict[str, Any], *,
                snap: dict[str, Any] | None = None, error: str | None = None, dialog: dict[str, Any] | None = None) -> int:
@@ -134,7 +139,7 @@ class Session:
 
     def _remember_tab(self) -> None:
         if self.run_dir and self.tab:
-            (self.run_dir / "tab.json").write_text(json.dumps({"tab": self.tab.id}))
+            (self.run_dir / "tab.json").write_text(json.dumps({"tab": self.tab.id, "device": self.tab.device}))
 
     def open(self, url: str) -> Tab:
         self.tab = Tab.open(url, background=self.background, viewport=self.viewport, device=self.device)
@@ -438,7 +443,7 @@ if SELF_TOOLS:
         return _run_code("use_tool", {"what": name, "name": name, "args": args or {}}, tool["code"], args or {}, tool=name)
 
 
-if SESSION.run_dir:
+if SESSION.run_dir and ROLE != "judge":
     @server.tool(name="finish", description="Закончить запуск кейса и записать итог. Вызывается один раз в конце.",
                  structured_output=False)
     def tool_finish(status: Annotated[Literal["passed", "failed", "blocked"], Field(
@@ -455,6 +460,66 @@ if SESSION.run_dir:
         tmp.write_text(json.dumps(result, ensure_ascii=False, indent=1), encoding="utf-8")
         tmp.replace(SESSION.run_dir / "result.json")
         return "Итог записан. Больше ничего не делай и закончи ответ."
+
+
+if ROLE == "judge" and JUDGE_RUN:
+    def _judge_step(n: int) -> dict[str, Any]:
+        from mimic import runner
+
+        steps = runner.read_lines(JUDGE_RUN / "steps.jsonl")
+        for st in steps:
+            if st.get("n") == n:
+                return st
+        raise ToolError(f"шага {n} в записи нет: шаги 1–{len(steps)}")
+
+    def _step_caption(st: dict[str, Any]) -> str:
+        return f"Шаг {st['n']}: {st.get('caption')}" + (f" — ОШИБКА: {st['error']}" if st.get("error") else "")
+
+    @server.tool(name="step_screenshot", description="Скриншот шага n из записи запуска тестировщика.",
+                 structured_output=False)
+    def tool_step_screenshot(n: Annotated[int, Field(description="номер шага записи")]) -> Any:
+        st = _judge_step(n)
+        if not st.get("shot"):
+            return _step_caption(st) + "\nСкриншота у этого шага нет — смотри step_page."
+        if not SESSION.vision:
+            return _step_caption(st) + "\nЭта модель картинок не видит — смотри step_page."
+        im = PILImage.open(JUDGE_RUN / st["shot"]).convert("RGB")
+        im.thumbnail((1400, 1400))
+        buf = io.BytesIO()
+        im.save(buf, "JPEG", quality=80)
+        return [_step_caption(st), Image(data=buf.getvalue(), format="jpeg")]
+
+    @server.tool(name="step_page", description="Полный текст страницы после шага n из записи запуска тестировщика.",
+                 structured_output=False)
+    def tool_step_page(n: Annotated[int, Field(description="номер шага записи")]) -> str:
+        st = _judge_step(n)
+        if not st.get("page"):
+            return _step_caption(st) + "\nТекста страницы у этого шага нет."
+        text = (JUDGE_RUN / st["page"]).read_text(encoding="utf-8", errors="replace")
+        return _step_caption(st) + "\n\n" + (text if len(text) <= 30000 else text[:30000] + "\n…(обрезано)")
+
+    @server.tool(name="verdict", description="Вынести вердикт по кейсу и закончить. Вызывается один раз в конце.",
+                 structured_output=False)
+    def tool_verdict(verdict: Annotated[Literal["pass", "fail"], Field(description="pass — пройден, fail — нет")],
+                     reason: Annotated[str, Field(description="1–3 предложения: что видно и на каком шаге")],
+                     cause: Annotated[Literal["ok", "app", "case", "mimic", "env"], Field(
+                         description="ok — пройден; app — баг приложения; case — неточный кейс; mimic — не дали "
+                                     "инструменты Mimic; env — сеть, вход, капча")],
+                     evidence_steps: Annotated[list[int] | None, Field(description="номера шагов записи-доказательств")] = None,
+                     checked: Annotated[str, Field(description="что проверил на сайте сам; пусто, если хватило записи")] = "") -> str:
+        from mimic import judge
+
+        try:
+            judge.record(JUDGE_RUN, verdict, reason, cause, evidence_steps, checked)
+        except judge.JudgeError as e:
+            raise ToolError(str(e)) from None
+        return "Вердикт записан. Больше ничего не делай и закончи ответ."
+
+    for _name in ("upload", "save_tool"):
+        try:
+            server.remove_tool(_name)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def main() -> None:

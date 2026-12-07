@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -11,45 +12,55 @@ from typing import Any
 
 from mimic import config
 
-CLAUDE_CANDIDATES = (
-    "~/.local/bin/claude",
-    "~/.claude/local/claude",
-    "/opt/homebrew/bin/claude",
-    "/usr/local/bin/claude",
-)
-
-VERDICT_SCHEMA = {
-    "type": "object",
-    "properties": {
-        "verdict": {"type": "string", "enum": ["pass", "fail"]},
-        "reason": {"type": "string"},
-        "evidence_steps": {"type": "array", "items": {"type": "integer"}},
-        "cause": {"type": "string", "enum": ["ok", "app", "case", "mimic", "env"]},
+HARNESSES: dict[str, dict[str, Any]] = {
+    "claude": {
+        "title": "Claude Code",
+        "bin": "claude",
+        "paths": ("~/.local/bin/claude", "~/.claude/local/claude", "/opt/homebrew/bin/claude", "/usr/local/bin/claude"),
+        "url": "https://claude.com/claude-code",
     },
-    "required": ["verdict", "reason", "cause"],
-    "additionalProperties": False,
+    "codex": {
+        "title": "Codex",
+        "bin": "codex",
+        "paths": ("/Applications/ChatGPT.app/Contents/Resources/codex-cli/bin/codex", "/opt/homebrew/bin/codex",
+                  "/usr/local/bin/codex", "~/.local/bin/codex"),
+        "url": "https://developers.openai.com/codex/cli",
+    },
+    "qwen": {
+        "title": "Qwen Code",
+        "bin": "qwen",
+        "paths": ("~/.local/bin/qwen", "/opt/homebrew/bin/qwen", "/usr/local/bin/qwen"),
+        "url": "https://github.com/QwenLM/qwen-code",
+    },
 }
+
+CAUSES = ("ok", "app", "case", "mimic", "env")
 
 
 class EngineError(Exception):
     pass
 
 
-def claude_bin() -> str | None:
-    env = os.environ.get("MIMIC_CLAUDE_BIN")
+def find_bin(name: str) -> str | None:
+    env = os.environ.get(f"MIMIC_{name.upper()}_BIN")
     if env:
         return env
-    found = shutil.which("claude")
+    spec = HARNESSES[name]
+    found = shutil.which(spec["bin"])
     if found:
         return found
-    for cand in CLAUDE_CANDIDATES:
+    for cand in spec["paths"]:
         p = Path(cand).expanduser()
         if p.exists():
             return str(p)
     return None
 
 
-@lru_cache(maxsize=4)
+def claude_bin() -> str | None:
+    return find_bin("claude")
+
+
+@lru_cache(maxsize=8)
 def _version(path: str) -> str | None:
     try:
         out = subprocess.run([path, "--version"], capture_output=True, text=True, timeout=20)
@@ -58,14 +69,14 @@ def _version(path: str) -> str | None:
     return out.stdout.strip().split("\n")[0] or None
 
 
-def claude_info() -> dict[str, Any]:
-    path = claude_bin()
-    return {"path": path, "version": _version(path) if path else None}
+def harness_info(settings: dict[str, Any] | None = None) -> dict[str, Any]:
+    eng = resolve(settings)
+    path = eng.get("path")
+    return {"name": eng["harness"], "title": eng["title"], "path": path,
+            "version": _version(path) if path and eng["harness"] != "custom" else None}
 
 
-def resolve(settings: dict[str, Any] | None = None, secrets: dict[str, str] | None = None) -> dict[str, Any]:
-    settings = settings or config.load_settings()
-    secrets = config.load_secrets() if secrets is None else secrets
+def _claude(settings: dict[str, Any], secrets: dict[str, str]) -> dict[str, Any]:
     provider = settings["provider"]
     spec = config.PROVIDERS[provider]
     model = (settings.get("model") or spec.get("model") or "").strip()
@@ -76,7 +87,7 @@ def resolve(settings: dict[str, Any] | None = None, secrets: dict[str, str] | No
     if provider == "glm":
         key = secrets.get(spec["key"], "")
         if not key:
-            error = "не задан ключ Z.ai: откройте настройки панели и вставьте ключ GLM Coding Plan"
+            error = "не задан ключ Z.ai: впишите ZAI_API_KEY в .mimic/secrets.env"
         env.update({
             "ANTHROPIC_BASE_URL": spec["base_url"],
             "ANTHROPIC_AUTH_TOKEN": key,
@@ -91,11 +102,11 @@ def resolve(settings: dict[str, Any] | None = None, secrets: dict[str, str] | No
         key = secrets.get(spec["key"], "")
         base = (settings.get("custom_base_url") or "").strip()
         if not base:
-            error = "не задан адрес API (Anthropic-совместимый) в настройках"
+            error = "не задан адрес API (Anthropic-совместимый): model.base_url в config.yaml"
         elif not key:
-            error = "не задан ключ API в настройках"
+            error = "не задан ключ API: CUSTOM_API_KEY в .mimic/secrets.env"
         elif not model:
-            error = "не задана модель в настройках"
+            error = "не задана модель: model.agent в config.yaml"
         env.update({
             "ANTHROPIC_BASE_URL": base,
             "ANTHROPIC_AUTH_TOKEN": key,
@@ -115,11 +126,49 @@ def resolve(settings: dict[str, Any] | None = None, secrets: dict[str, str] | No
             return any(m.startswith(v) for v in spec.get("vision_models", ()))
         return bool(spec.get("vision"))
 
-    if not claude_bin():
+    path = claude_bin()
+    if not path:
         error = error or "не найден Claude Code CLI (claude): установите его — https://claude.com/claude-code"
+    label = "Claude Code" + (" · GLM" if provider == "glm" else "") + (f" · {model}" if model else "")
     return {"provider": provider, "model": model, "judge_model": judge_model, "effort": settings.get("effort") or "",
             "driver_vision": sees(model), "vision": sees(judge_model), "env": env, "unset": unset, "error": error,
-            "label": f"{spec['title']}" + (f" · {model}" if model else "")}
+            "path": path, "label": label}
+
+
+def resolve(settings: dict[str, Any] | None = None, secrets: dict[str, str] | None = None) -> dict[str, Any]:
+    settings = settings or config.load_settings()
+    secrets = config.load_secrets() if secrets is None else secrets
+    command = (settings.get("harness_command") or "").strip()
+    name = "custom" if command else (settings.get("harness") or "claude").strip().lower()
+    sees = settings.get("vision", "auto") != "off"
+    out: dict[str, Any] = {"harness": name, "command": command, "provider": name, "model": "", "judge_model": "",
+                           "effort": "", "driver_vision": sees, "vision": sees, "env": {}, "unset": [], "error": None,
+                           "path": None, "tools_via": "mcp"}
+    if name == "claude":
+        out.update(_claude(settings, secrets))
+        out["title"] = "Claude Code"
+    elif name in HARNESSES:
+        spec = HARNESSES[name]
+        out["title"] = out["label"] = spec["title"]
+        out["path"] = find_bin(name)
+        if not out["path"]:
+            out["error"] = (f"не найден {spec['title']} ({spec['bin']}): установите его — {spec['url']} — "
+                            "или выберите другой harness в config.yaml")
+    elif name == "custom":
+        try:
+            argv0 = shlex.split(command)[0]
+        except (ValueError, IndexError):
+            argv0 = ""
+        out["title"] = Path(argv0).name or "своя команда"
+        out["label"] = f"{out['title']} (своя команда)"
+        out["path"] = shutil.which(argv0) or (argv0 if argv0 and Path(argv0).expanduser().exists() else None)
+        out["tools_via"] = "mcp" if "{mcp_config}" in command else "shell"
+        if not out["path"]:
+            out["error"] = f"harness_command: не найдена программа «{argv0}»"
+    else:
+        out["title"] = out["label"] = name
+        out["error"] = f"неизвестный harness «{name}»: claude, codex, qwen — или своя команда в harness_command"
+    return out
 
 
 def child_env(engine: dict[str, Any], extra: dict[str, str] | None = None) -> dict[str, str]:
@@ -131,8 +180,8 @@ def child_env(engine: dict[str, Any], extra: dict[str, str] | None = None) -> di
     return env
 
 
-def base_cmd(engine: dict[str, Any], model: str) -> list[str]:
-    path = claude_bin()
+def _claude_cmd(engine: dict[str, Any], model: str) -> list[str]:
+    path = engine.get("path") or claude_bin()
     if not path:
         raise EngineError(engine["error"] or "claude не найден")
     cmd = [path, "-p", "--setting-sources", "local", "--no-session-persistence", "--permission-mode", "dontAsk"]
@@ -143,31 +192,65 @@ def base_cmd(engine: dict[str, Any], model: str) -> list[str]:
     return cmd
 
 
-def driver_cmd(engine: dict[str, Any], system_prompt: str, mcp_config: Path) -> list[str]:
-    return base_cmd(engine, engine["model"]) + [
-        "--output-format", "stream-json", "--verbose",
-        "--system-prompt", system_prompt,
-        "--mcp-config", str(mcp_config), "--strict-mcp-config",
-        "--tools", "", "--allowedTools", "mcp__mimic",
-    ]
+def _toml(value: Any) -> str:
+    if isinstance(value, dict):
+        return "{" + ", ".join(f"{k} = {_toml(v)}" for k, v in value.items()) + "}"
+    return json.dumps(value, ensure_ascii=False)
 
 
-def judge_cmd(engine: dict[str, Any], system_prompt: str, run_dir: Path) -> list[str]:
-    cmd = base_cmd(engine, engine["judge_model"]) + [
-        "--output-format", "stream-json", "--verbose",
-        "--json-schema", json.dumps(VERDICT_SCHEMA),
-        "--system-prompt", system_prompt,
-        "--strict-mcp-config",
-    ]
-    if engine["vision"]:
-        cmd += ["--tools", "Read", "--allowedTools", "Read", "--add-dir", str(run_dir)]
-    else:
-        cmd += ["--tools", ""]
-    return cmd
+def codex_mcp_overrides(server: dict[str, Any]) -> list[str]:
+    out = []
+    for key, value in (("command", server["command"]), ("args", server["args"]), ("env", server["env"]),
+                       ("default_tools_approval_mode", "approve"), ("startup_timeout_sec", 30),
+                       ("tool_timeout_sec", 600)):
+        out += ["-c", f"mcp_servers.mimic.{key}={_toml(value)}"]
+    return out
+
+
+def launch(engine: dict[str, Any], role: str, mcp_path: Path, system: str, prompt: str) -> dict[str, Any]:
+    name = engine["harness"]
+    whole = f"{system}\n\n---\n\n{prompt}"
+    if name == "claude":
+        model = engine["model"] if role == "driver" else engine["judge_model"]
+        cmd = _claude_cmd(engine, model) + [
+            "--output-format", "stream-json", "--verbose",
+            "--system-prompt", system,
+            "--mcp-config", str(mcp_path), "--strict-mcp-config",
+            "--tools", "", "--allowedTools", "mcp__mimic",
+        ]
+        return {"cmd": cmd, "stdin": prompt, "stream": "claude"}
+    if not engine.get("path"):
+        raise EngineError(engine["error"] or f"{name} не найден")
+    if name == "qwen":
+        cfg = json.loads(mcp_path.read_text(encoding="utf-8"))
+        cfg["mcpServers"]["mimic"]["trust"] = True
+        qwen_cfg = mcp_path.with_name("mcp.qwen.json")
+        qwen_cfg.write_text(json.dumps(cfg, ensure_ascii=False), encoding="utf-8")
+        cmd = [engine["path"], "-p", whole, "-o", "stream-json", "--mcp-config", str(qwen_cfg),
+               "--allowed-mcp-server-names", "mimic", "--approval-mode", "default"]
+        return {"cmd": cmd, "stdin": "", "stream": "claude"}
+    if name == "codex":
+        server = json.loads(mcp_path.read_text(encoding="utf-8"))["mcpServers"]["mimic"]
+        cmd = [engine["path"], "exec", "--json", "--ephemeral", "--skip-git-repo-check", "-s", "read-only",
+               "-C", str(mcp_path.parent), "-c", 'approval_policy="never"', "--disable", "shell_tool",
+               *codex_mcp_overrides(server), "-"]
+        return {"cmd": cmd, "stdin": whole, "stream": "codex"}
+    task = mcp_path.with_name("task.md")
+    task.write_text(whole, encoding="utf-8")
+    template = shlex.split(engine["command"])
+    marks = {"{prompt_file}": str(task), "{prompt}": whole, "{mcp_config}": str(mcp_path), "{cwd}": str(mcp_path.parent)}
+    cmd = []
+    for arg in template:
+        for mark, value in marks.items():
+            arg = arg.replace(mark, value)
+        cmd.append(arg)
+    passes_prompt = any("{prompt}" in a or "{prompt_file}" in a for a in template)
+    return {"cmd": cmd, "stdin": "" if passes_prompt else whole, "stream": "text"}
 
 
 def mcp_config(run_dir: Path, start_url: str, vision: bool, viewport: str, step_delay: float = 0,
-               background: bool = True, device: str = "", self_tools: bool = True) -> dict[str, Any]:
+               background: bool = True, device: str = "", self_tools: bool = True, role: str = "driver",
+               judge_of: Path | None = None, title: str = "", status_id: str = "") -> dict[str, Any]:
     env = {
         "PYTHONPATH": str(config.REPO),
         "MIMIC_ROOT": str(config.root()),
@@ -181,9 +264,29 @@ def mcp_config(run_dir: Path, start_url: str, vision: bool, viewport: str, step_
         "MIMIC_BACKGROUND": "1" if background else "0",
         "MIMIC_STEP_DELAY": str(max(0.0, min(10.0, step_delay))),
         "MIMIC_SELF_TOOLS": "1" if self_tools else "0",
+        "MIMIC_ROLE": role,
     }
     if viewport:
         env["MIMIC_VIEWPORT"] = viewport
     if device:
         env["MIMIC_DEVICE"] = device
+    if judge_of:
+        env["MIMIC_JUDGE_RUN"] = str(judge_of)
+    if title:
+        env["MIMIC_TITLE"] = title
+    if status_id:
+        env["MIMIC_STATUS_ID"] = status_id
     return {"mcpServers": {"mimic": {"command": sys.executable, "args": ["-m", "mimic", "mcp"], "env": env}}}
+
+
+def shell_env(mcp: dict[str, Any]) -> dict[str, str]:
+    return dict(mcp["mcpServers"]["mimic"]["env"])
+
+
+def write_wrapper(folder: Path, mcp: dict[str, Any]) -> Path:
+    lines = ["#!/bin/sh"] + [f"export {k}={shlex.quote(v)}" for k, v in shell_env(mcp).items()]
+    lines.append(f'exec {shlex.quote(sys.executable)} -m mimic "$@"')
+    path = folder / "mimic"
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    path.chmod(0o755)
+    return path

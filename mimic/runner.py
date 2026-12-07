@@ -110,6 +110,20 @@ def transcript(run_id: str) -> list[dict[str, Any]]:
     return read_lines(run_dir(run_id) / "transcript.jsonl")
 
 
+def judge_steps(run_id: str) -> list[dict[str, Any]]:
+    out = []
+    for st in read_lines(run_dir(run_id) / "judge" / "steps.jsonl"):
+        for key in ("shot", "thumb", "page"):
+            if st.get(key):
+                st[key] = "judge/" + st[key]
+        out.append(st)
+    return out
+
+
+def judge_transcript(run_id: str) -> list[dict[str, Any]]:
+    return read_lines(run_dir(run_id) / "judge" / "transcript.jsonl")
+
+
 def page_text(run_id: str, n: int) -> str:
     try:
         return (run_dir(run_id) / "pages" / f"{int(n):03d}.txt").read_text(encoding="utf-8")
@@ -246,10 +260,119 @@ def events_of(msg: dict[str, Any]) -> list[dict[str, Any]]:
         return out
     if kind == "result":
         err = msg.get("result") if msg.get("is_error") else None
+        final = msg.get("result") if not msg.get("is_error") and isinstance(msg.get("result"), str) else None
         return [{"kind": "end", "ok": not msg.get("is_error"), "turns": msg.get("num_turns"),
                  "cost_usd": msg.get("total_cost_usd"), "duration_ms": msg.get("duration_ms"),
-                 "error": err, "api_error": msg.get("api_error_status")}]
+                 "error": err, "api_error": msg.get("api_error_status"), "final": (final or "")[:4000]}]
     return []
+
+
+def codex_events(msg: dict[str, Any]) -> list[dict[str, Any]]:
+    kind = msg.get("type")
+    item = msg.get("item") if isinstance(msg.get("item"), dict) else {}
+    it = item.get("type")
+    if kind == "thread.started":
+        return [{"kind": "init", "model": None, "mcp": None}]
+    if kind == "item.started" and it == "mcp_tool_call":
+        return [{"kind": "tool", "id": item.get("id"), "name": str(item.get("tool") or ""),
+                 "input": item.get("arguments") or {}}]
+    if kind == "item.completed":
+        if it == "agent_message" and str(item.get("text") or "").strip():
+            return [{"kind": "text", "text": str(item["text"]).strip()}]
+        if it == "mcp_tool_call":
+            res = item.get("result") if isinstance(item.get("result"), dict) else {}
+            err = item.get("error") if isinstance(item.get("error"), dict) else {}
+            text = _text_of(res.get("content")) or str(err.get("message") or "")
+            return [{"kind": "result", "id": item.get("id"), "error": item.get("status") == "failed", "text": text[:600]}]
+        if it == "command_execution":
+            return [{"kind": "tool", "id": item.get("id"), "name": "shell", "input": {"command": item.get("command")}},
+                    {"kind": "result", "id": item.get("id"), "error": item.get("exit_code") not in (0, None),
+                     "text": str(item.get("aggregated_output") or "")[:600]}]
+        if it == "error":
+            return [{"kind": "text", "text": f"ошибка: {item.get('message')}"}]
+    if kind == "turn.completed":
+        return [{"kind": "end", "ok": True, "turns": None, "cost_usd": None, "duration_ms": None, "error": None}]
+    if kind in ("turn.failed", "error"):
+        err = msg.get("error")
+        text = err.get("message") if isinstance(err, dict) else (err or msg.get("message"))
+        return [{"kind": "end", "ok": False, "error": str(text or "ошибка Codex")}]
+    return []
+
+
+def parse_line(stream: str, line: str) -> list[dict[str, Any]]:
+    if stream == "text":
+        text = line.strip()
+        return [{"kind": "text", "text": text[:2000]}] if text else []
+    try:
+        msg = json.loads(line)
+    except ValueError:
+        return []
+    if not isinstance(msg, dict):
+        return []
+    return codex_events(msg) if stream == "codex" else events_of(msg)
+
+
+def run_harness(spec: dict[str, Any], cwd: Path, env: dict[str, str], transcript_path: Path, log_path: Path,
+                timeout: float, echo: Callable[[str], None] | None = None,
+                on_start: Callable[[int], None] | None = None) -> dict[str, Any]:
+    with log_path.open("w", encoding="utf-8") as log:
+        proc = subprocess.Popen(spec["cmd"], cwd=cwd, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                stderr=log, text=True, encoding="utf-8", errors="replace", start_new_session=True)
+    if on_start:
+        on_start(proc.pid)
+    try:
+        if spec.get("stdin"):
+            proc.stdin.write(spec["stdin"])
+        proc.stdin.close()
+    except BrokenPipeError:
+        pass
+    reason: dict[str, str | None] = {"why": None}
+
+    def stop(why: str) -> None:
+        if reason["why"] is None:
+            reason["why"] = why
+        _kill_group(proc)
+
+    def on_signal(signum: int, frame: Any) -> None:
+        threading.Thread(target=stop, args=("stopped",), daemon=True).start()
+
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, on_signal)
+    timer = threading.Timer(timeout, stop, args=("timeout",))
+    timer.daemon = True
+    timer.start()
+    stats: dict[str, Any] = {"last_text": ""}
+    t0 = time.time()
+    try:
+        with transcript_path.open("a", encoding="utf-8") as tr:
+            for line in proc.stdout:
+                for ev in parse_line(spec["stream"], line):
+                    ev["t"] = round(time.time() - t0, 1)
+                    tr.write(json.dumps(ev, ensure_ascii=False) + "\n")
+                    tr.flush()
+                    if ev["kind"] == "init":
+                        if ev.get("model"):
+                            stats["model"] = ev["model"]
+                        if ev.get("mcp") not in ("connected", None):
+                            stats["error"] = f"MCP-сервер mimic не подключился ({ev.get('mcp')})"
+                    elif ev["kind"] == "text":
+                        stats["last_text"] = ev["text"]
+                    elif ev["kind"] == "end":
+                        stats.update({k: ev.get(k) for k in ("turns", "cost_usd", "duration_ms") if ev.get(k) is not None})
+                        if ev.get("final"):
+                            stats["last_text"] = ev["final"]
+                        if not ev["ok"]:
+                            stats["error"] = ev.get("error") or f"ошибка API ({ev.get('api_error')})"
+                    elif auth_failure(ev):
+                        stats["error"] = auth_failure(ev)
+                        threading.Thread(target=stop, args=("auth",), daemon=True).start()
+                    if echo:
+                        echo(_echo_line(ev))
+    except KeyboardInterrupt:
+        stop("stopped")
+    proc.wait()
+    timer.cancel()
+    return {"why": reason["why"], "stats": stats, "code": proc.returncode}
 
 
 def auth_failure(ev: dict[str, Any]) -> str | None:
@@ -299,7 +422,7 @@ def execute(run_id: str, echo: Callable[[str], None] | None = None) -> dict[str,
             settings[key] = params[key]
     eng = engine.resolve(settings)
     update(run_id, status="running", started=now_iso(), pid=os.getpid(), engine=eng["label"],
-           model=eng["model"] or "по умолчанию", provider=eng["provider"])
+           model=eng["model"] or "как настроен", provider=eng["provider"], harness=eng["harness"])
     title = run["case"]["title"]
     if eng["error"]:
         return _fail(run_id, eng["error"])
@@ -310,70 +433,27 @@ def execute(run_id: str, echo: Callable[[str], None] | None = None) -> dict[str,
         return _fail(run_id, "расширение Mimic не подключено: установите его и проверьте значок ON")
     case = run["case"]
     mcp_path = d / "mcp.json"
-    write_json(mcp_path, engine.mcp_config(d, run["url"], eng["driver_vision"], settings.get("viewport") or "",
-                                           step_delay=float(params.get("step_delay") or 0),
-                                           background=not params.get("focus"), device=case.get("device") or "",
-                                           self_tools=bool(settings.get("self_tools", True))))
-    cmd = engine.driver_cmd(eng, prompts.DRIVER_SYSTEM, mcp_path)
+    mcp = engine.mcp_config(d, run["url"], eng["driver_vision"], settings.get("viewport") or "",
+                            step_delay=float(params.get("step_delay") or 0), background=not params.get("focus"),
+                            device=case.get("device") or "", self_tools=bool(settings.get("self_tools", True)),
+                            title=title, status_id=run_id)
+    write_json(mcp_path, mcp)
+    from mimic import toolbox
+
+    tools = toolbox.catalog_text() if settings.get("self_tools", True) else ""
+    system = prompts.DRIVER_SYSTEM
+    if eng["tools_via"] == "shell":
+        system += "\n\n" + prompts.shell_help(engine.write_wrapper(d, mcp), "driver")
+    try:
+        spec = engine.launch(eng, "driver", mcp_path, system, prompts.driver_prompt(case, run["url"], case.get("files") or [], tools))
+    except engine.EngineError as e:
+        return _fail(run_id, str(e))
     timeout = int(case.get("timeout_min") or settings["timeout_min"]) * 60
     _notify(run_id, title, "running", "запуск агента")
-    with (d / "agent.log").open("w", encoding="utf-8") as log:
-        proc = subprocess.Popen(cmd, cwd=d, env=engine.child_env(eng), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=log, text=True, encoding="utf-8", start_new_session=True)
-    update(run_id, agent_pid=proc.pid)
-    try:
-        from mimic import toolbox
-
-        tools = toolbox.catalog_text() if settings.get("self_tools", True) else ""
-        proc.stdin.write(prompts.driver_prompt(case, run["url"], case.get("files") or [], tools))
-        proc.stdin.close()
-    except BrokenPipeError:
-        pass
-    reason: dict[str, str | None] = {"why": None}
-
-    def stop(why: str) -> None:
-        if reason["why"] is None:
-            reason["why"] = why
-        _kill_group(proc)
-
-    def on_signal(signum: int, frame: Any) -> None:
-        threading.Thread(target=stop, args=("stopped",), daemon=True).start()
-
-    if threading.current_thread() is threading.main_thread():
-        signal.signal(signal.SIGTERM, on_signal)
-    timer = threading.Timer(timeout, stop, args=("timeout",))
-    timer.daemon = True
-    timer.start()
-    stats: dict[str, Any] = {}
-    t0 = time.time()
-    try:
-        with (d / "transcript.jsonl").open("a", encoding="utf-8") as tr:
-            for line in proc.stdout:
-                try:
-                    msg = json.loads(line)
-                except ValueError:
-                    continue
-                for ev in events_of(msg):
-                    ev["t"] = round(time.time() - t0, 1)
-                    tr.write(json.dumps(ev, ensure_ascii=False) + "\n")
-                    tr.flush()
-                    if ev["kind"] == "init":
-                        stats["model"] = ev.get("model")
-                        if ev.get("mcp") != "connected":
-                            stats["error"] = f"MCP-сервер mimic не подключился ({ev.get('mcp')})"
-                    elif ev["kind"] == "end":
-                        stats.update({k: ev.get(k) for k in ("turns", "cost_usd", "duration_ms")})
-                        if not ev["ok"]:
-                            stats["error"] = ev.get("error") or f"ошибка API ({ev.get('api_error')})"
-                    elif auth_failure(ev):
-                        stats["error"] = auth_failure(ev)
-                        threading.Thread(target=stop, args=("auth",), daemon=True).start()
-                    if echo:
-                        echo(_echo_line(ev))
-    except KeyboardInterrupt:
-        stop("stopped")
-    proc.wait()
-    timer.cancel()
+    out = run_harness(spec, d, engine.child_env(eng), d / "transcript.jsonl", d / "agent.log", timeout, echo=echo,
+                      on_start=lambda pid: update(run_id, agent_pid=pid))
+    reason, stats = {"why": out["why"]}, out["stats"]
+    stats.pop("last_text", None)
     result = read_json(d / "result.json")
     if not settings.get("keep_tab"):
         _close_tab(d)
@@ -413,7 +493,8 @@ def _echo_line(ev: dict[str, Any]) -> str:
     if ev["kind"] == "retry":
         return f"{t} ↻ API: {ev.get('error')} (HTTP {ev.get('status')}), попытка {ev.get('attempt')}/{ev.get('max')}"
     if ev["kind"] == "end":
-        return f"{t} конец: ходов {ev.get('turns')}" + (f", ошибка: {ev.get('error')}" if ev.get("error") else "")
+        return f"{t} конец" + (f": ходов {ev['turns']}" if ev.get("turns") else "") + (
+            f", ошибка: {ev.get('error')}" if ev.get("error") else "")
     return t
 
 
@@ -458,9 +539,19 @@ def describe(run_id: str) -> str:
            "## Судья"]
     if v.get("status") == "done":
         out.append(f"{v['verdict']} (причина: {CAUSE_RU.get(v.get('cause'), v.get('cause'))}): {v['reason']} "
-                   f"(доказательства — шаги {', '.join(map(str, v.get('evidence_steps') or [])) or '—'}; модель {v.get('model')})")
+                   f"(доказательства — шаги {', '.join(map(str, v.get('evidence_steps') or [])) or '—'}; "
+                   f"судил {v.get('engine') or v.get('model')})")
+        if v.get("checked"):
+            out.append(f"Проверил на сайте: {v['checked']}")
     else:
         out.append(v.get("error") or v.get("status") or "не оценивался")
+    site = read_lines(d / "judge" / "steps.jsonl")
+    if site:
+        out += ["", "## Что судья смотрел на сайте"]
+        for st in site:
+            out.append(f"{st['n']}. {st.get('caption')}" + (f" — ОШИБКА: {st['error']}" if st.get("error") else ""))
+            if st.get("shot"):
+                out.append(f"   {d / 'judge' / st['shot']}")
     out += ["", "## Шаги запуска"]
     for st in steps(run_id):
         line = f"{st['n']}. [{st.get('t', 0):.0f} с] {st.get('caption')}"
@@ -482,7 +573,7 @@ def describe(run_id: str) -> str:
                 out.append(f"- повтор API: {e.get('error')} (HTTP {e.get('status')}) {e.get('attempt')}/{e.get('max')}")
             else:
                 out.append(f"- конец: ходов {e.get('turns')}" + (f", ошибка: {e['error']}" if e.get("error") else ""))
-    out += ["", f"Файлы запуска: {d} (steps.jsonl, transcript.jsonl, agent.log, judge_prompt.md, judge.log)"]
+    out += ["", f"Файлы запуска: {d} (steps.jsonl, transcript.jsonl, agent.log, judge_prompt.md, judge.log, judge/)"]
     return "\n".join(out)
 
 

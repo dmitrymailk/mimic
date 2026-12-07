@@ -40,7 +40,11 @@ def test_run_done_then_judge(bridge, fake_claude):
     v = judge.execute(run["id"])
     assert v["status"] == "done" and v["verdict"] == "fail" and v["evidence_steps"] == [2]
     prompt = (runner.run_dir(run["id"]) / "judge_prompt.md").read_text()
-    assert "# Шаги запуска" in prompt and "Скриншотов ты не видишь" not in prompt
+    assert "# Запись запуска" in prompt and "step_screenshot" in prompt and "Скриншотов ты не видишь" not in prompt
+    assert (runner.run_dir(run["id"]) / "judge" / "mcp.json").exists()
+    env = json.loads((runner.run_dir(run["id"]) / "judge" / "mcp.json").read_text())["mcpServers"]["mimic"]["env"]
+    assert env["MIMIC_ROLE"] == "judge" and env["MIMIC_JUDGE_RUN"] == str(runner.run_dir(run["id"]))
+    assert v["harness"] == "claude" and v["engine"].startswith("Claude Code")
     assert runner.summary(run["id"])["verdict"] == "fail"
 
 
@@ -93,15 +97,32 @@ def test_judge_refuses_running_and_bad_output(bridge, fake_claude, monkeypatch):
     runner.execute(run["id"])
     monkeypatch.setenv("FAKE_MODE", "judge-garbage")
     v = judge.execute(run["id"])
-    assert v["status"] == "error" and "JSON" in v["error"]
+    assert v["status"] == "error" and "не вынес вердикт" in v["error"]
+    monkeypatch.setenv("FAKE_MODE", "judge-text")
+    v = judge.execute(run["id"])
+    assert v["status"] == "done" and v["verdict"] == "pass" and v["cause"] == "ok"
 
 
-def test_parse_output_variants():
-    assert judge.parse_output(json.dumps({"is_error": False, "result": json.dumps({"verdict": "pass", "reason": "ok"})}))["verdict"] == "pass"
+def test_parse_final_variants():
+    text = 'Смотрел шаги. {"verdict": "pass", "reason": "Видно на шаге 3", "evidence_steps": [3]}'
+    assert judge.parse_final(text)["evidence_steps"] == [3]
+    assert judge.parse_final(text)["cause"] == "ok"
     with pytest.raises(judge.JudgeError):
-        judge.parse_output(json.dumps({"is_error": True, "result": "API Error: 500"}))
+        judge.parse_final("просто текст")
     with pytest.raises(judge.JudgeError):
-        judge.parse_output(json.dumps({"is_error": False, "structured_output": {"verdict": "maybe", "reason": "x"}}))
+        judge.parse_final('{"verdict": "maybe", "reason": "x"}')
+
+
+def test_verdict_command_records_agent_verdict(bridge, fake_claude, capsys):
+    from mimic import cli
+
+    run = runner.create(_case())
+    runner.execute(run["id"])
+    assert cli.main(["verdict", "fail", "--run", run["id"], "--cause", "app", "--reason", "Задачи нет на шаге 2",
+                     "--steps", "2"]) == 0
+    v = runner.load(run["id"])["verdict"]
+    assert v["verdict"] == "fail" and v["cause"] == "app" and v["evidence_steps"] == [2] and v["by"] == "agent"
+    assert "Вердикт записан" in capsys.readouterr().out
 
 
 def test_delete_run(bridge, fake_claude):

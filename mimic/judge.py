@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import json
 import os
-import signal
-import subprocess
-import threading
+import re
+import shutil
+from pathlib import Path
 from typing import Any
 
 from mimic import config, engine, prompts, runner
@@ -53,34 +53,51 @@ def pick_pages(run_id: str, step_list: list[dict[str, Any]]) -> dict[int, str]:
     return out
 
 
-def parse_output(stdout: str) -> dict[str, Any]:
-    data = None
-    for line in reversed(stdout.strip().splitlines()):
+def clean(verdict: Any, reason: Any, cause: Any = None, evidence_steps: Any = None, checked: Any = "") -> dict[str, Any]:
+    if verdict not in ("pass", "fail"):
+        raise JudgeError(f"вердикт должен быть pass или fail, а не «{verdict}»")
+    reason = str(reason or "").strip()
+    if not reason:
+        raise JudgeError("нет причины вердикта (reason)")
+    if cause not in engine.CAUSES:
+        cause = "ok" if verdict == "pass" else "app"
+    steps = []
+    for x in evidence_steps or []:
         try:
-            item = json.loads(line)
+            steps.append(int(x))
+        except (TypeError, ValueError):
+            continue
+    return {"verdict": verdict, "reason": reason, "cause": cause, "evidence_steps": steps,
+            "checked": str(checked or "").strip()}
+
+
+def record(run_dir: Path, verdict: Any, reason: Any, cause: Any = None, evidence_steps: Any = None,
+           checked: Any = "", by: str = "judge", extra: dict[str, Any] | None = None) -> dict[str, Any]:
+    if not (run_dir / "run.json").exists():
+        raise JudgeError(f"запуска {run_dir.name} нет")
+    prev = runner.read_json(run_dir / "verdict.json") or {}
+    data = {**{k: prev[k] for k in ("started", "pid") if k in prev}, "status": "done",
+            **clean(verdict, reason, cause, evidence_steps, checked), "by": by, "at": runner.now_iso(), **(extra or {})}
+    runner.write_json(run_dir / "verdict.json", data)
+    return data
+
+
+def parse_final(text: str) -> dict[str, Any]:
+    for chunk in reversed(re.findall(r"\{[^{}]*\"verdict\"[^{}]*\}", text or "", flags=re.S)):
+        try:
+            obj = json.loads(chunk)
         except ValueError:
             continue
-        if isinstance(item, dict) and (item.get("type") == "result" or data is None):
-            data = item
-            if item.get("type") == "result":
-                break
-    if not isinstance(data, dict):
-        raise JudgeError(f"судья ответил не JSON: {stdout[-300:]}")
-    if data.get("is_error"):
-        raise JudgeError(str(data.get("result") or data.get("api_error_status") or "ошибка модели"))
-    out = data.get("structured_output")
-    if not isinstance(out, dict):
         try:
-            out = json.loads(data.get("result") or "")
-        except ValueError:
-            raise JudgeError(f"нет структурированного ответа: {str(data.get('result'))[:300]}") from None
-    if out.get("verdict") not in ("pass", "fail") or not str(out.get("reason", "")).strip():
-        raise JudgeError(f"неполный вердикт: {out}")
-    return {"verdict": out["verdict"], "reason": str(out["reason"]).strip(),
-            "evidence_steps": [int(x) for x in out.get("evidence_steps") or [] if str(x).isdigit()],
-            "cause": out.get("cause") if out.get("cause") in ("ok", "app", "case", "mimic", "env") else
-            ("ok" if out["verdict"] == "pass" else "app"),
-            "cost_usd": data.get("total_cost_usd")}
+            return clean(obj.get("verdict"), obj.get("reason"), obj.get("cause"), obj.get("evidence_steps"),
+                         obj.get("checked"))
+        except JudgeError:
+            continue
+    raise JudgeError("судья не вынес вердикт (не вызвал verdict)")
+
+
+def site_steps(run_id: str) -> list[dict[str, Any]]:
+    return runner.read_lines(runner.run_dir(run_id) / "judge" / "steps.jsonl")
 
 
 def execute(run_id: str) -> dict[str, Any]:
@@ -94,61 +111,49 @@ def execute(run_id: str) -> dict[str, Any]:
     _write(run_id, {"status": "judging", "started": started, "pid": os.getpid()})
     if eng["error"]:
         return _write(run_id, {"status": "error", "error": eng["error"], "at": runner.now_iso()})
+    jd = d / "judge"
+    shutil.rmtree(jd, ignore_errors=True)
+    jd.mkdir(parents=True)
     step_list = runner.steps(run_id)
     prompt = prompts.judge_prompt(run, step_list, pick_pages(run_id, step_list), eng["vision"])
     (d / "judge_prompt.md").write_text(prompt, encoding="utf-8")
-    cmd = engine.judge_cmd(eng, prompts.JUDGE_SYSTEM, d)
-    err_path = d / "judge.log"
-    with err_path.open("w", encoding="utf-8") as err:
-        proc = subprocess.Popen(cmd, cwd=d, env=engine.child_env(eng), stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                                stderr=err, text=True, encoding="utf-8", start_new_session=True)
-    why: dict[str, str | None] = {"stop": None}
-
-    def kill(reason: str) -> None:
-        why["stop"] = why["stop"] or reason
-        try:
-            os.killpg(proc.pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError):
-            pass
-
-    timer = threading.Timer(TIMEOUT, kill, args=(f"судья не ответил за {TIMEOUT // 60} мин",))
-    timer.daemon = True
-    timer.start()
+    title = run["case"]["title"]
+    mcp = engine.mcp_config(jd, "", eng["vision"], settings.get("viewport") or "", device=run["case"].get("device") or "",
+                            self_tools=bool(settings.get("self_tools", True)), role="judge", judge_of=d,
+                            title=f"Судья: {title}", status_id=f"{run_id}-judge")
+    mcp_path = jd / "mcp.json"
+    runner.write_json(mcp_path, mcp)
+    system = prompts.JUDGE_SYSTEM
+    if eng["tools_via"] == "shell":
+        system += "\n\n" + prompts.shell_help(engine.write_wrapper(jd, mcp), "judge")
     try:
-        proc.stdin.write(prompt)
-        proc.stdin.close()
-    except BrokenPipeError:
-        pass
-    lines = []
-    for line in proc.stdout:
-        lines.append(line)
+        spec = engine.launch(eng, "judge", mcp_path, system, prompt)
+    except engine.EngineError as e:
+        return _write(run_id, {"status": "error", "error": str(e), "at": runner.now_iso()})
+    out = runner.run_harness(spec, jd, engine.child_env(eng), jd / "transcript.jsonl", d / "judge.log", TIMEOUT)
+    if not settings.get("keep_tab"):
+        runner._close_tab(jd)
+    stats = out["stats"]
+    meta = {"model": eng["judge_model"] or stats.get("model") or "как настроен", "engine": eng["label"],
+            "harness": eng["harness"], "vision": eng["vision"], "started": started, "at": runner.now_iso(),
+            "site_steps": len(site_steps(run_id)), "cost_usd": stats.get("cost_usd")}
+    if out["why"] in ("timeout", "stopped", "auth"):
+        error = {"timeout": f"судья не ответил за {TIMEOUT // 60} мин", "stopped": "судью остановили"}.get(
+            out["why"], stats.get("error") or "ошибка доступа к модели")
+        return _write(run_id, {"status": "error", "error": error, **meta})
+    v = runner.read_json(d / "verdict.json") or {}
+    if v.get("status") == "done":
+        result = {**v, **meta}
+    else:
         try:
-            msg = json.loads(line)
-        except ValueError:
-            continue
-        failure = next((runner.auth_failure(ev) for ev in runner.events_of(msg) if runner.auth_failure(ev)), None)
-        if failure:
-            kill(failure)
-    proc.wait()
-    timer.cancel()
-    stdout = "".join(lines)
-    stderr = err_path.read_text(encoding="utf-8", errors="replace")
-    with err_path.open("a", encoding="utf-8") as err:
-        err.write("\n--- stdout ---\n" + stdout)
-    if why["stop"]:
-        return _write(run_id, {"status": "error", "error": why["stop"], "at": runner.now_iso()})
-    try:
-        verdict = parse_output(stdout)
-    except JudgeError as e:
-        tail = stderr.strip()[-300:]
-        return _write(run_id, {"status": "error", "error": str(e) + (f" · {tail}" if tail else ""),
-                               "at": runner.now_iso()})
-    result = {"status": "done", **verdict, "model": eng["judge_model"] or "по умолчанию", "engine": eng["label"],
-              "vision": eng["vision"], "started": started, "at": runner.now_iso()}
+            result = {"status": "done", **parse_final(stats.get("last_text") or ""), "by": "judge", **meta}
+        except JudgeError as e:
+            tail = stats.get("error") or runner._tail(d / "judge.log", 300)
+            return _write(run_id, {"status": "error", "error": str(e) + (f" · {tail}" if tail else ""), **meta})
     _write(run_id, result)
     try:
-        call("status", run=run_id, title=run["case"]["title"], state="passed" if verdict["verdict"] == "pass" else "failed",
-             msg="судья: " + verdict["reason"], timeout=5)
+        call("status", run=run_id, title=title, state="passed" if result["verdict"] == "pass" else "failed",
+             msg="судья: " + result["reason"], timeout=5)
     except BridgeError:
         pass
     return result

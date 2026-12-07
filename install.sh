@@ -34,8 +34,8 @@ if [ ! -f "$ROOT/web/dist/index.html" ] || [ -n "$(find "$ROOT/web/src" "$ROOT/w
 fi
 
 "$ROOT/bin/mimic" setup
-command -v claude >/dev/null 2>&1 || [ -x "$HOME/.local/bin/claude" ] || \
-  warn "не найден Claude Code CLI — запуски и судья работают через него: https://claude.com/claude-code"
+AGENT_CHECK="$(PYTHONPATH="$ROOT" "$ROOT/.venv/bin/python" -c 'from mimic import engine; e = engine.resolve(); print(e["error"] or "")' 2>/dev/null)"
+[ -z "$AGENT_CHECK" ] || warn "агент-CLI для запусков и судьи: $AGENT_CHECK"
 
 say "Запуск панели"
 "$ROOT/bin/mimic" up
