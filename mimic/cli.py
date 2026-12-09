@@ -29,7 +29,8 @@ def _ports(verbose: bool = True) -> None:
     bridge, panel, moved = config.ensure_ports()
     if moved and verbose:
         print(f"Порты {config.DEFAULT_BRIDGE_PORT}/{config.DEFAULT_PANEL_PORT} заняты Mimic из {moved} — у этой копии свои: "
-              f"мост {bridge}, панель {panel}. В Chrome загрузите расширение из {config.EXTENSION_DIR}.")
+              f"мост {bridge}, панель {panel}. Расширение Mimic, которое уже стоит в Chrome, обслужит и её — "
+              f"второе не нужно; если расширения нет, загрузите его из {config.EXTENSION_DIR}.")
 
 
 def _wait_up(seconds: float) -> bool:

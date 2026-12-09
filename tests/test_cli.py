@@ -1,4 +1,17 @@
+import subprocess
+
+import pytest
+
 from mimic import cli, config
+from tests.conftest import foreign_copy
+
+
+def test_bin_runs_its_own_copy_from_any_folder(tmp_path):
+    if not (config.REPO / ".venv" / "bin" / "python").exists():
+        pytest.skip("нет .venv")
+    out = subprocess.run([str(config.REPO / "bin" / "mimic"), "--version"], cwd=foreign_copy(tmp_path),
+                         capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0 and out.stdout.startswith("mimic "), out.stdout + out.stderr
 
 
 def test_status_json_and_cases(home, capsys, monkeypatch):

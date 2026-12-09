@@ -22,6 +22,14 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def foreign_copy(folder: Path) -> Path:
+    pkg = folder / "foreign" / "mimic"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "__main__.py").write_text("print('чужой mimic')\nraise SystemExit(7)\n")
+    return pkg.parent
+
+
 def png_b64(w: int = 64, h: int = 40) -> str:
     buf = io.BytesIO()
     Image.new("RGB", (w, h), (240, 120, 40)).save(buf, "PNG")

@@ -12,6 +12,8 @@ from typing import Any
 
 from mimic import config
 
+BOOT = 'import runpy, sys; sys.path[0] = sys.argv.pop(1); runpy.run_module("mimic", run_name="__main__", alter_sys=True)'
+
 HARNESSES: dict[str, dict[str, Any]] = {
     "claude": {
         "title": "Claude Code",
@@ -299,7 +301,7 @@ def shell_env(mcp: dict[str, Any]) -> dict[str, str]:
 
 def write_wrapper(folder: Path, mcp: dict[str, Any]) -> Path:
     lines = ["#!/bin/sh"] + [f"export {k}={shlex.quote(v)}" for k, v in shell_env(mcp).items()]
-    lines.append(f'exec {shlex.quote(sys.executable)} -m mimic "$@"')
+    lines.append(f'exec {shlex.quote(sys.executable)} -c {shlex.quote(BOOT)} {shlex.quote(str(config.REPO))} "$@"')
     path = folder / "mimic"
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     path.chmod(0o755)

@@ -1,7 +1,9 @@
 import json
+import subprocess
 from pathlib import Path
 
 from mimic import config, engine, runner
+from tests.conftest import foreign_copy
 
 
 def _settings(**kw):
@@ -121,8 +123,12 @@ def test_custom_harness_command(home, tmp_path):
 
 def test_wrapper_sets_run_env(home, tmp_path):
     mcp = engine.mcp_config(tmp_path, "https://a", True, "", role="judge", judge_of=tmp_path)
-    text = engine.write_wrapper(tmp_path, mcp).read_text()
-    assert "export MIMIC_ROLE=judge" in text and f"export MIMIC_RUN_DIR={tmp_path}" in text and "-m mimic" in text
+    wrapper = engine.write_wrapper(tmp_path, mcp)
+    text = wrapper.read_text()
+    assert "export MIMIC_ROLE=judge" in text and f"export MIMIC_RUN_DIR={tmp_path}" in text
+    out = subprocess.run([str(wrapper), "--version"], cwd=foreign_copy(tmp_path), capture_output=True, text=True,
+                         timeout=60)
+    assert out.returncode == 0 and out.stdout.startswith("mimic "), out.stdout + out.stderr
 
 
 def test_codex_events():

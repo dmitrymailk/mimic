@@ -12,4 +12,4 @@ if [ ! -x "$ROOT/.venv/bin/python" ]; then
   exit 1
 fi
 export PYTHONPATH="$ROOT${PYTHONPATH:+:$PYTHONPATH}"
-exec "$ROOT/.venv/bin/python" -m mimic "$@"
+exec "$ROOT/.venv/bin/python" -c 'import runpy, sys; sys.path[0] = sys.argv.pop(1); runpy.run_module("mimic", run_name="__main__", alter_sys=True)' "$ROOT" "$@"
