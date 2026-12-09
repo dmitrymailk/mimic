@@ -109,6 +109,9 @@ def execute(run_id: str) -> dict[str, Any]:
     eng = engine.resolve(settings)
     started = runner.now_iso()
     _write(run_id, {"status": "judging", "started": started, "pid": os.getpid()})
+    if eng["harness"] == "self":
+        return _write(run_id, {"status": "error", "error": f"судит сам агент (harness: self): bin/mimic judge {run_id}",
+                               "at": runner.now_iso()})
     if eng["error"]:
         return _write(run_id, {"status": "error", "error": eng["error"], "at": runner.now_iso()})
     jd = d / "judge"

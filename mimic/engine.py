@@ -38,20 +38,10 @@ HARNESSES: dict[str, dict[str, Any]] = {
 
 CAUSES = ("ok", "app", "case", "mimic", "env")
 
-DETECT = (
-    ("codex", ("CODEX_THREAD_ID", "CODEX_SESSION_ID", "CODEX_VERSION")),
-    ("qwen", ("QWEN_CODE",)),
-    ("claude", ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT")),
-)
-
-
-def detect_harness(env: dict[str, str] | None = None) -> str | None:
-    env = os.environ if env is None else env
-    for name, keys in DETECT:
-        if any(env.get(k) for k in keys):
-            return name
-    return None
-
+SELF_TITLE = "агент сам"
+SELF_HINT = ("кейсы проходит сам агент, в котором вы работаете: bin/mimic run <кейс> открывает ему кейс и записывает "
+             "каждый шаг. Фоновые запуски — только если вы их включили: harness: claude | codex | qwen или "
+             "harness_command в .mimic/config.local.yaml")
 
 class EngineError(Exception):
     pass
@@ -155,12 +145,14 @@ def resolve(settings: dict[str, Any] | None = None, secrets: dict[str, str] | No
     settings = settings or config.load_settings()
     secrets = config.load_secrets() if secrets is None else secrets
     command = (settings.get("harness_command") or "").strip()
-    name = "custom" if command else (settings.get("harness") or "claude").strip().lower()
+    name = "custom" if command else (settings.get("harness") or "self").strip().lower()
     sees = settings.get("vision", "auto") != "off"
     out: dict[str, Any] = {"harness": name, "command": command, "provider": name, "model": "", "judge_model": "",
                            "effort": "", "driver_vision": sees, "vision": sees, "env": {}, "unset": [], "error": None,
                            "path": None, "tools_via": "mcp"}
-    if name == "claude":
+    if name == "self":
+        out.update(title=SELF_TITLE, label=SELF_TITLE, tools_via="self")
+    elif name == "claude":
         out.update(_claude(settings, secrets))
         out["title"] = "Claude Code"
     elif name in HARNESSES:
@@ -183,7 +175,7 @@ def resolve(settings: dict[str, Any] | None = None, secrets: dict[str, str] | No
             out["error"] = f"harness_command: не найдена программа «{argv0}»"
     else:
         out["title"] = out["label"] = name
-        out["error"] = f"неизвестный harness «{name}»: claude, codex, qwen — или своя команда в harness_command"
+        out["error"] = f"неизвестный harness «{name}»: self, claude, codex, qwen — или своя команда в harness_command"
     return out
 
 

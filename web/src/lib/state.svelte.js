@@ -1,5 +1,5 @@
 import { SvelteMap, SvelteSet } from "svelte/reactivity";
-import { ACTIVE, api, autoLabel, del, finalPassed, groupOf, post, store } from "./util.js";
+import { ACTIVE, api, autoLabel, copy, del, finalPassed, groupOf, post, store } from "./util.js";
 
 export const app = $state({
 	flashRun: null,
@@ -225,11 +225,20 @@ async function act(fn, ok) {
 	}
 }
 
+export const selfMode = () => app.data?.engine?.harness === "self";
+const shq = (s) => (/^[\w.@%+=:,/-]+$/.test(s) ? s : `'${s.replace(/'/g, "'\\''")}'`);
+
+async function handToAgent(what, cmd) {
+	const ok = await copy(`${what}: ${cmd}`);
+	toast(ok ? `Скопировано — вставьте агенту в чат: ${cmd}` : `Передайте агенту: ${cmd}`, ok ? "ok" : "warn");
+}
+
 export async function startRun(ids) {
 	const vis = visibleCases();
 	const list = ids || (vis.some((c) => selected.has(c.id)) ? vis.filter((c) => selected.has(c.id)) : vis).filter((c) => !c.error).map((c) => c.id);
 	if (!list.length) return toast("Нечего запускать: под фильтр не попал ни один кейс", "warn");
 	if (!app.label.trim()) app.label = autoLabel();
+	if (selfMode()) return handToAgent("Пройди сам кейсы Mimic в моём браузере", `bin/mimic run ${list.join(" ")} --label ${shq(app.label.trim())}`);
 	app.starting = true;
 	const body = { case_ids: list, label: app.label.trim(), parallel: Number(app.parallel) || 1, auto_judge: !!app.autoJudge,
 		viewport: app.viewport, step_delay: app.noDelay ? 0 : Number(app.stepDelay) || 0, focus: app.uiMode === "focus" && list.length === 1 };
@@ -269,6 +278,7 @@ export async function deleteRunRow(id) {
 
 export async function requestJudge(ids) {
 	if (!ids.length) return;
+	if (selfMode()) return handToAgent("Вынеси вердикт по записи запусков Mimic", `bin/mimic judge ${ids.join(" ")}`);
 	await act(() => post("/api/judge", { run_ids: ids }), ids.length > 1 ? `Судья оценит: ${ids.length}` : "Судья смотрит запуск");
 	for (const id of ids) if (openRows.has(id)) loadRunDetail(id, true);
 }

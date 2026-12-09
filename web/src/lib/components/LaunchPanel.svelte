@@ -1,5 +1,5 @@
 <script>
-	import { app, selected, collapsedGroups, saveCollapsed, visibleCases, groupOrder, lastRunForCase, startRun, stopBatch } from "../state.svelte.js";
+	import { app, selected, collapsedGroups, saveCollapsed, visibleCases, groupOrder, lastRunForCase, startRun, stopBatch, selfMode } from "../state.svelte.js";
 	import { autoLabel, fmtTime, finalPassed, groupOf, ACTIVE } from "../util.js";
 	import CaseRow from "./CaseRow.svelte";
 
@@ -52,42 +52,49 @@
 		const rs = items.map((c) => lastRunForCase(c.id)).filter(Boolean);
 		return { pass: rs.filter((r) => finalPassed(r) === true).length, fail: rs.filter((r) => finalPassed(r) === false).length };
 	};
-	const seg = (on) => on ? "bg-white shadow-sm text-slate-900 dark:bg-slate-700 dark:text-white" : "text-slate-500 hover:text-slate-800 dark:hover:text-slate-200";
-	const input = "rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-900 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100";
-	const chip = (on) => `rounded-full border px-2 py-0.5 ${on ? "border-indigo-500 bg-indigo-50 text-indigo-700 dark:bg-indigo-950 dark:text-indigo-300" : "border-slate-200 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"}`;
+	const seg = (on) => on ? "bg-white shadow-sm text-slate-900" : "text-slate-500 hover:text-slate-800";
+	const input = "rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-sm text-slate-900";
+	const chip = (on) => `rounded-full border px-2 py-0.5 ${on ? "border-indigo-500 bg-indigo-50 text-indigo-700" : "border-slate-200 text-slate-600 hover:bg-slate-50"}`;
 </script>
 
-<section class="flex h-full flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-sm dark:border-slate-800 dark:bg-slate-900">
+<section class="flex h-full flex-col rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
 	<div class="mb-2 flex gap-2">
 		<input bind:value={app.label} onblur={() => { if (!app.label.trim()) app.label = autoLabel(); }}
 			type="text" placeholder="метка запуска, напр. baseline" title="метка запуска: остаётся, пока вы её не смените (вписать свою или 🎲)"
-			class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20 dark:border-slate-700 dark:bg-slate-800" />
+			class="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-1.5 font-mono text-sm outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/20" />
 		<button type="button" onclick={() => { app.label = autoLabel(); }} title="новая случайная метка"
-			class="rounded-lg border border-slate-200 px-3 text-sm hover:bg-slate-50 dark:border-slate-700 dark:hover:bg-slate-800">🎲</button>
+			class="rounded-lg border border-slate-200 px-3 text-sm hover:bg-slate-50">🎲</button>
 	</div>
-	<div class="mb-2 flex flex-wrap items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
+	{#if selfMode()}
+	<div class="mb-2 rounded-lg border border-indigo-100 bg-indigo-50 px-3 py-2 text-xs leading-relaxed text-indigo-900">
+		Кейсы проходит ваш агент сам — в этом браузере, каждый шаг пишется сюда. Отметьте кейсы и передайте ему задание кнопкой внизу.
+		<span class="text-indigo-700/70">Фоновые запуски без чата — <code class="font-mono">harness</code> в config.yaml.</span>
+	</div>
+	{:else}
+	<div class="mb-2 flex flex-wrap items-center gap-3 text-xs text-slate-500">
 		<label class="flex items-center gap-1.5">параллельно <input bind:value={app.parallel} type="number" min="1" max="8" class="w-12 {input}" /></label>
 		<label class="ml-auto flex items-center gap-1.5" title="после каждого кейса судья сам оценит запуск; снято — вердикт по кнопке «⚖ оценить»">
 			<input bind:checked={app.autoJudge} type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> вызывать судью после запуска</label>
 	</div>
 
-	<div class="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-2 py-1.5 text-xs text-slate-500 dark:bg-slate-800/60 dark:text-slate-400">
+	<div class="mb-2 flex flex-wrap items-center gap-3 rounded-lg bg-slate-50 px-2 py-1.5 text-xs text-slate-500">
 		<span class="font-medium">вкладка:</span>
-		<div class="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
+		<div class="grid grid-cols-2 gap-1 rounded-md bg-slate-100 p-0.5">
 			<button onclick={() => (app.uiMode = "bg")} class="rounded px-2 py-0.5 font-medium {seg(app.uiMode === 'bg')}" title="фоновая вкладка группы «Mimic», фокус не перехватывается">в фоне</button>
 			<button onclick={() => (app.uiMode = "focus")} class="rounded px-2 py-0.5 font-medium {seg(app.uiMode === 'focus')}" title="вкладка выходит вперёд один раз в начале; только для одного кейса">вкладка впереди</button>
 		</div>
 		<label class="flex items-center gap-1.5" title="пауза с рамкой вокруг элемента перед каждым кликом — чтобы проследить глазами">пауза перед кликом
-			<input bind:value={app.stepDelay} disabled={app.noDelay} type="number" min="0.25" max="10" step="0.25" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-sm text-slate-900 disabled:opacity-40 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-100" /> с</label>
+			<input bind:value={app.stepDelay} disabled={app.noDelay} type="number" min="0.25" max="10" step="0.25" class="w-16 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-sm text-slate-900 disabled:opacity-40" /> с</label>
 		<label class="flex items-center gap-1.5"><input bind:checked={app.noDelay} type="checkbox" class="rounded border-slate-300 text-indigo-600 focus:ring-indigo-500" /> без задержки</label>
 		<span class="flex items-center gap-1.5" title="размер страницы во вкладке запуска: скриншот — ровно такой кадр">скриншоты
-			<span class="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-0.5 dark:bg-slate-800">
+			<span class="grid grid-cols-3 gap-1 rounded-md bg-slate-100 p-0.5">
 				{#each [["", "окно"], ["1920x1080", "1920×1080"], ["1280x720", "1280×720"]] as [v, t] (v)}
 					<button onclick={() => (app.viewport = v)} class="rounded px-2 py-0.5 font-medium {seg(app.viewport === v)}">{t}</button>
 				{/each}
 			</span>
 		</span>
 	</div>
+	{/if}
 
 	<div class="mb-2 flex flex-wrap items-center gap-1 text-xs">
 		<span class="mr-1 text-slate-500">кейсы:</span>
@@ -110,24 +117,24 @@
 	<input bind:value={app.query} placeholder="поиск: название, шаги, id" class="mb-2 {input}" />
 
 	<div class="mb-1 flex flex-wrap items-center justify-between gap-x-2 gap-y-1 whitespace-nowrap">
-		<span class="text-xs font-medium text-slate-500 dark:text-slate-400">Кейсы <span class="font-normal">{vis.length} из {all.length}</span></span>
+		<span class="text-xs font-medium text-slate-500">Кейсы <span class="font-normal">{vis.length} из {all.length}</span></span>
 		<div class="flex flex-wrap gap-x-3 gap-y-1 text-xs">
-			<a href="#top" onclick={link(() => { groupOrder().forEach((g) => collapsedGroups.add(g)); saveCollapsed(); })} class="text-indigo-600 hover:underline dark:text-indigo-400">свернуть все</a>
-			<a href="#top" onclick={link(() => { collapsedGroups.clear(); saveCollapsed(); })} class="text-indigo-600 hover:underline dark:text-indigo-400">развернуть все</a>
+			<a href="#top" onclick={link(() => { groupOrder().forEach((g) => collapsedGroups.add(g)); saveCollapsed(); })} class="text-indigo-600 hover:underline">свернуть все</a>
+			<a href="#top" onclick={link(() => { collapsedGroups.clear(); saveCollapsed(); })} class="text-indigo-600 hover:underline">развернуть все</a>
 			<span class="text-slate-300">|</span>
-			<a href="#top" onclick={link(() => vis.forEach((c) => selected.add(c.id)))} class="text-indigo-600 hover:underline dark:text-indigo-400">все видимые</a>
-			<a href="#top" onclick={link(() => selected.clear())} class="text-indigo-600 hover:underline dark:text-indigo-400">снять</a>
+			<a href="#top" onclick={link(() => vis.forEach((c) => selected.add(c.id)))} class="text-indigo-600 hover:underline">все видимые</a>
+			<a href="#top" onclick={link(() => selected.clear())} class="text-indigo-600 hover:underline">снять</a>
 		</div>
 	</div>
 
-	<div class="scroll-thin min-h-0 flex-1 overflow-auto rounded-lg border border-slate-200 dark:border-slate-700">
+	<div class="scroll-thin min-h-0 flex-1 overflow-auto rounded-lg border border-slate-200">
 		{#each groups as [g, items] (g)}
 			{@const closed = collapsedGroups.has(g)}
 			{@const st = groupStats(items)}
 			<section>
 				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 				<div onclick={(e) => toggleGroup(e, g)} title="{closed ? 'развернуть' : 'свернуть'} группу"
-					class="sticky top-0 z-10 flex cursor-pointer select-none items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-400 dark:hover:bg-slate-700">
+					class="sticky top-0 z-10 flex cursor-pointer select-none items-center gap-2 border-b border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold uppercase tracking-wide text-slate-500 hover:bg-slate-100">
 					<span class="w-3 text-sm leading-none text-slate-500">{closed ? "▸" : "▾"}</span>
 					<input type="checkbox" checked={groupState(items) === "all"} indeterminate={groupState(items) === "some"}
 						onchange={() => toggleGroupPick(items)} onclick={(e) => e.stopPropagation()} title="выбрать все кейсы группы ({items.length})"
@@ -145,14 +152,15 @@
 		{/each}
 	</div>
 
-	<div class="mt-2 rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+	<div class="mt-2 rounded-lg bg-slate-50 px-3 py-1.5 text-xs text-slate-600">
 		{#if estimate.picked}Выбрано <b>{estimate.picked}</b>{:else}Ничего не отмечено — пойдут все видимые: <b>{vis.length}</b>{/if}
-		кейсов · <span class="text-slate-500">≈ {fmtTime(estimate.sec)} · вкладок {estimate.lanes}</span>
-		{#if app.uiMode === "focus" && estimate.total > 1}<span class="block text-amber-700 dark:text-amber-400">«вкладка впереди» — только для одного кейса; эти пойдут в фоне</span>{/if}
+		кейсов {#if !selfMode()}· <span class="text-slate-500">≈ {fmtTime(estimate.sec)} · вкладок {estimate.lanes}</span>{/if}
+		{#if !selfMode() && app.uiMode === "focus" && estimate.total > 1}<span class="block text-amber-700">«вкладка впереди» — только для одного кейса; эти пойдут в фоне</span>{/if}
 	</div>
 
 	<div class="mt-2 flex gap-2">
-		<button onclick={() => startRun()} disabled={app.starting} class="flex-1 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">Запустить</button>
-		<button onclick={() => stopBatch(active)} disabled={!active} class="rounded-lg border border-rose-300 px-4 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40 dark:border-rose-800 dark:text-rose-400 dark:hover:bg-rose-950">Остановить</button>
+		<button onclick={() => startRun()} disabled={app.starting} title={selfMode() ? "скопировать задание для агента в чате" : "запустить фоновым агентом"}
+			class="flex-1 rounded-lg bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-indigo-700 disabled:cursor-not-allowed disabled:opacity-40">{selfMode() ? "⧉ Задание агенту" : "Запустить"}</button>
+		<button onclick={() => stopBatch(active)} disabled={!active} class="rounded-lg border border-rose-300 px-4 py-2.5 text-sm font-semibold text-rose-600 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-40">Остановить</button>
 	</div>
 </section>

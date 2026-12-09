@@ -89,6 +89,12 @@ def test_run_and_judge_through_panel(panel, bridge, monkeypatch, tmp_path):
     script.chmod(0o755)
     monkeypatch.setenv("MIMIC_CLAUDE_BIN", str(script))
     cases.save("demo", {"title": "Демо", "url": "https://example.com", "steps": "Добавь задачу"})
+    assert req("/api/state")[1]["engine"]["harness"] == "self"
+    code, res = req("/api/batches", "POST", {"case_ids": ["demo"], "label": "smoke", "parallel": 1})
+    assert code == 400 and "harness: self" in res["error"]
+    code, res = req("/api/judge", "POST", {"run_ids": ["x"]})
+    assert code == 400 and "bin/mimic judge x" in res["error"]
+    monkeypatch.setenv("MIMIC_HARNESS", "claude")
     code, res = req("/api/batches", "POST", {"case_ids": ["demo"], "label": "smoke", "parallel": 1})
     assert code == 200 and len(res["runs"]) == 1
     rid = res["runs"][0]

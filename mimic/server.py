@@ -178,12 +178,16 @@ class App:
         }
 
     def start_batch(self, case_ids: list[str], label: str, params: dict[str, Any]) -> dict[str, Any]:
+        if engine.resolve()["harness"] == "self":
+            raise ValueError("фоновые запуски не включены (harness: self) — " + engine.SELF_HINT)
         batch = batches.create(case_ids, label=label, origin="панель", params=params)
         for rid in batch["runs"]:
             self.scheduler.track(rid)
         return batch
 
     def queue_judge(self, run_ids: list[str]) -> list[str]:
+        if engine.resolve()["harness"] == "self":
+            raise ValueError(f"судит сам агент (harness: self): попросите его — bin/mimic judge {' '.join(run_ids)}")
         out = []
         for rid in run_ids:
             judge.queue(rid)

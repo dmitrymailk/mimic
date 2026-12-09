@@ -9,7 +9,7 @@
 </script>
 
 {#if show}
-	<section class="border-b bg-indigo-50/60 px-5 py-4 dark:bg-indigo-500/[.06]">
+	<section class="border-b bg-indigo-50/60 px-5 py-4">
 		<h2 class="text-sm font-semibold">{h.extension ? "Нужно внимание" : "Осталось чуть-чуть до первого запуска"}</h2>
 		<ol class="mt-2 list-decimal space-y-2.5 pl-5 text-sm leading-relaxed">
 			{#if !h.extension}

@@ -141,6 +141,21 @@ class Session:
         self.run_dir = run_dir
         self.rec = Recorder(run_dir)
 
+    def sync_live(self) -> None:
+        if not INTERACTIVE:
+            return
+        from mimic import live, runner
+
+        rid = live.current()
+        if self.run_dir is not None and self.run_dir.name == rid:
+            return
+        self.tab, self.run_dir, self.rec = None, None, None
+        if rid:
+            self.attach(runner.run_dir(rid))
+            saved = runner.read_json(self.run_dir / "tab.json") or {}
+            if saved.get("tab"):
+                self.tab = Tab(saved["tab"], saved.get("device") or self.device)
+
     def _remember_tab(self) -> None:
         if self.run_dir and self.tab:
             (self.run_dir / "tab.json").write_text(json.dumps({"tab": self.tab.id, "device": self.tab.device}))
@@ -151,6 +166,7 @@ class Session:
         return self.tab
 
     def ensure(self) -> Tab:
+        self.sync_live()
         if self.tab is None:
             if not self.start_url:
                 raise ToolError("вкладка ещё не открыта: вызови open с адресом страницы")
@@ -239,8 +255,11 @@ class Session:
 SESSION = Session()
 INTERACTIVE = SESSION.run_dir is None
 SELF_TOOLS = os.environ.get("MIMIC_SELF_TOOLS", "1") != "0"
-server = MCPServer("mimic", instructions=INSTRUCTIONS + ("\n\nСвои инструменты (use_tool):\n" + toolbox.catalog_text()
-                                                         if SELF_TOOLS else ""))
+SELF_NOTE = ("\n\nТы — агент, с которым работает человек: кейсы из cases/ проходишь сам. Кейс начинай командой "
+             "bin/mimic run <id> — она откроет страницу кейса и начнёт запись, эти инструменты её продолжат. Без кейса "
+             "запись начинает первый open. Закончи finish, потом вердикт по записи: bin/mimic judge <id>.")
+server = MCPServer("mimic", instructions=INSTRUCTIONS + (SELF_NOTE if INTERACTIVE and ROLE != "judge" else "")
+                   + ("\n\nСвои инструменты (use_tool):\n" + toolbox.catalog_text() if SELF_TOOLS else ""))
 
 Ref = Annotated[int, Field(description="номер элемента [ref] из последнего снимка")]
 What = Annotated[str, Field(description="коротко, что это за элемент, — для отчёта, например «кнопка Войти»")]
@@ -251,11 +270,12 @@ What = Annotated[str, Field(description="коротко, что это за эл
 def tool_open(url: Annotated[str, Field(description="адрес http(s)://…")]) -> str:
     if not re.match(r"^https?://", url):
         raise ToolError("адрес должен начинаться с http:// или https://")
-    if INTERACTIVE and SESSION.rec is None:
-        from mimic import live, runner
+    if INTERACTIVE:
+        SESSION.sync_live()
+        if SESSION.rec is None:
+            from mimic import live, runner
 
-        rid = live.current() or live.start(url)
-        SESSION.attach(runner.run_dir(rid))
+            SESSION.attach(runner.run_dir(live.start(url)))
     if SESSION.tab is None and not SESSION.start_url:
         with SESSION.lock:
             try:
@@ -516,8 +536,9 @@ if ROLE != "judge":
                                                                   "скриншоте, но его нет в snapshot; действие не сработало; "
                                                                   "нет нужного инструмента) — коротко и конкретно; "
                                                                   "пусто, если инструменты справились")] = "") -> str:
+        SESSION.sync_live()
         if SESSION.run_dir is None:
-            raise ToolError("записи нет: проверка начинается с open")
+            raise ToolError("записи нет: проверка начинается с open или bin/mimic run <кейс>")
         result = {"status": status, "summary": summary.strip(), "at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                   "steps": SESSION.rec.n if SESSION.rec else 0, "mimic_issue": mimic_issue.strip()}
         tmp = SESSION.run_dir / "result.tmp"

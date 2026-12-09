@@ -12,9 +12,6 @@
 
 @layer base {
 	*, ::after, ::before, ::backdrop, ::file-selector-button { border-color: var(--color-slate-200, currentColor); }
-	@media (prefers-color-scheme: dark) {
-		*, ::after, ::before, ::backdrop, ::file-selector-button { border-color: rgb(255 255 255 / .09); }
-	}
 	button:not(:disabled), [role="button"]:not(:disabled), summary, label[for] { cursor: pointer; }
 	details > summary { list-style: none; }
 	details > summary::-webkit-details-marker { display: none; }
@@ -38,18 +35,10 @@
 .btn-primary { background: var(--color-accent); border-color: var(--color-accent); color: white; font-weight: 600; }
 .btn-primary:hover:not(:disabled) { background: var(--color-accent-deep); border-color: var(--color-accent-deep); }
 .btn-danger { color: var(--color-rose-600); }
-@media (prefers-color-scheme: dark) {
-	.btn { background: rgb(255 255 255 / .04); }
-	.btn:hover:not(:disabled) { background: rgb(255 255 255 / .08); border-color: rgb(255 255 255 / .2); }
-	.btn-primary { background: var(--color-accent); }
-	.btn-danger { color: var(--color-rose-400); }
-}
 
 .field {
 	width: 100%; border-width: 1px; border-radius: .6rem; padding: .45rem .65rem; font-size: .875rem; background: white;
 }
 .field:focus { outline: 2px solid rgb(79 70 229 / .3); border-color: var(--color-accent); }
-@media (prefers-color-scheme: dark) { .field { background: rgb(255 255 255 / .04); } }
 
 .card { border-width: 1px; border-radius: 1rem; background: white; }
-@media (prefers-color-scheme: dark) { .card { background: rgb(255 255 255 / .03); } }

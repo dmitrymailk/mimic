@@ -63,7 +63,7 @@
 	style={wide ? (collapsed ? "grid-template-columns: 36px 12px minmax(0, 1fr)" : `grid-template-columns: minmax(0, ${app.splitPct}%) 16px minmax(0, 1fr)`) : ""}>
 	{#if collapsed}
 		<button onclick={toggle} title="развернуть панель запуска (⌘B / Ctrl+B)"
-			class="hidden h-[calc(100vh-72px)] flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white py-3 text-slate-500 shadow-sm hover:bg-slate-50 hover:text-slate-900 lg:sticky lg:top-[56px] lg:flex lg:self-start dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800">
+			class="hidden h-[calc(100vh-72px)] flex-col items-center gap-3 rounded-xl border border-slate-200 bg-white py-3 text-slate-500 shadow-sm hover:bg-slate-50 hover:text-slate-900 lg:sticky lg:top-[56px] lg:flex lg:self-start">
 			<span class="text-sm">▸</span>
 			<span class="text-[11px] font-medium [writing-mode:vertical-rl]">запуск кейсов</span>
 		</button>
@@ -74,7 +74,7 @@
 		</aside>
 		<!-- svelte-ignore a11y_no_static_element_interactions -->
 		<div class="group relative hidden cursor-col-resize select-none lg:block" title="перетащите, чтобы поменять ширину колонок; двойной клик — по умолчанию" onmousedown={drag} ondblclick={resetSplit}>
-			<div class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-200 group-hover:w-1 group-hover:bg-indigo-400 dark:bg-slate-800"></div>
+			<div class="absolute inset-y-0 left-1/2 w-px -translate-x-1/2 bg-slate-200 group-hover:w-1 group-hover:bg-indigo-400"></div>
 		</div>
 	{/if}
 	<div class="min-w-0 space-y-4">

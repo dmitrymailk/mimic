@@ -424,6 +424,8 @@ def execute(run_id: str, echo: Callable[[str], None] | None = None) -> dict[str,
     update(run_id, status="running", started=now_iso(), pid=os.getpid(), engine=eng["label"],
            model=eng["model"] or "как настроен", provider=eng["provider"], harness=eng["harness"])
     title = run["case"]["title"]
+    if eng["harness"] == "self":
+        return _fail(run_id, "фоновые запуски не включены (harness: self) — " + engine.SELF_HINT)
     if eng["error"]:
         return _fail(run_id, eng["error"])
     h = health()

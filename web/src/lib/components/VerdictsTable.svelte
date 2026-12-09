@@ -30,65 +30,65 @@
 </script>
 
 <div class="mb-3 flex flex-wrap items-center gap-2">
-	<div class="flex gap-1 rounded-lg bg-slate-100 p-1 text-xs dark:bg-slate-800">
+	<div class="flex gap-1 rounded-lg bg-slate-100 p-1 text-xs">
 		{#each [["all", "все"], ["fail", "красные"], ["pass", "зелёные"]] as [f, t] (f)}
-			<button onclick={() => (app.rowFilter = f)} class="rounded-md px-2.5 py-1 font-medium {app.rowFilter === f ? 'bg-white text-slate-900 shadow-sm dark:bg-slate-700 dark:text-white' : 'text-slate-500'}">{t}</button>
+			<button onclick={() => (app.rowFilter = f)} class="rounded-md px-2.5 py-1 font-medium {app.rowFilter === f ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-500'}">{t}</button>
 		{/each}
 	</div>
 	{#if app.rowFilter !== "all"}<span class="text-xs text-slate-500">{shown.length} из {rows.length}</span>{/if}
 	{#if shown.length}
-		<button onclick={toggleAll} class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+		<button onclick={toggleAll} class="rounded-lg border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-600 hover:bg-slate-50"
 			title="раскрыть все строки вместе со скриншотами — смотреть запуск подряд">{allOpen ? "▴ свернуть все" : "▾ развернуть все"}</button>
 	{/if}
 	{#if judged.pass + judged.fail + judged.wait + judged.judging}
 		<span class="text-xs text-slate-500">судья:
-			<span class="text-emerald-600 dark:text-emerald-400">{judged.pass} ✓</span> ·
-			<span class="text-rose-600 dark:text-rose-400">{judged.fail} ✗</span> ·
-			<span class={judged.wait ? "text-amber-600 dark:text-amber-400" : ""}>{judged.wait} ждут</span>{#if judged.judging} · <span class="text-violet-600">{judged.judging} оценивает</span>{/if}</span>
+			<span class="text-emerald-600">{judged.pass} ✓</span> ·
+			<span class="text-rose-600">{judged.fail} ✗</span> ·
+			<span class={judged.wait ? "text-amber-600" : ""}>{judged.wait} ждут</span>{#if judged.judging} · <span class="text-violet-600">{judged.judging} оценивает</span>{/if}</span>
 	{/if}
 	{#if waiting.length}
 		<button onclick={() => requestJudge(waiting)} title="позвать судью на все запуски этой таблицы без вердикта"
-			class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-300">⚖ оценить ждущие ({waiting.length})</button>
+			class="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-800 hover:bg-amber-100">⚖ оценить ждущие ({waiting.length})</button>
 	{/if}
-	<span class="text-xs text-slate-400" title="модель судьи из config.yaml">● судья: {app.data?.engine?.judge_model || "модель по умолчанию"}</span>
-	<div class="ml-auto">{#if app.batchId}<a href="#top" onclick={(e) => { e.preventDefault(); app.batchId = null; }} class="text-xs text-indigo-600 hover:underline dark:text-indigo-400">← к текущему запуску</a>{/if}</div>
+	<span class="text-xs text-slate-400" title="кто выносит вердикт: harness в config.yaml">● судья: {app.data?.engine?.harness === "self" ? "агент сам" : app.data?.engine?.judge_model || "модель по умолчанию"}</span>
+	<div class="ml-auto">{#if app.batchId}<a href="#top" onclick={(e) => { e.preventDefault(); app.batchId = null; }} class="text-xs text-indigo-600 hover:underline">← к текущему запуску</a>{/if}</div>
 </div>
 
-<div class="rounded-lg border border-slate-200 dark:border-slate-800 {anyOpen ? '' : 'scroll-thin max-h-[calc(100vh-330px)] overflow-auto'}">
+<div class="rounded-lg border border-slate-200 {anyOpen ? '' : 'scroll-thin max-h-[calc(100vh-330px)] overflow-auto'}">
 	<table class="w-full table-fixed text-sm">
 		<colgroup><col class="w-28" /><col /><col class="w-36" /><col class="w-16" /><col class="w-14" /></colgroup>
-		<thead class="{anyOpen ? '' : 'sticky top-0 z-10'} bg-slate-50 text-xs text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+		<thead class="{anyOpen ? '' : 'sticky top-0 z-10'} bg-slate-50 text-xs text-slate-500">
 			<tr>
 				<th class="px-3 py-2 text-left font-medium">Запуск</th><th class="px-3 py-2 text-left font-medium">Кейс</th>
 				<th class="px-3 py-2 text-left font-medium">Вердикт</th><th class="px-3 py-2 text-right font-medium">Время</th>
 				<th class="px-3 py-2 text-right font-medium">Шаги</th>
 			</tr>
 		</thead>
-		<tbody class="divide-y divide-slate-100 dark:divide-slate-800">
+		<tbody class="divide-y divide-slate-100">
 			{#each shown as v (v.id)}
 				{@const fp = finalPassed(v)}
-				<tr data-run={v.id} class="scroll-mt-16 cursor-pointer align-top transition-colors duration-700 hover:bg-slate-50 dark:hover:bg-slate-800/60 {app.flashRun === v.id ? 'bg-indigo-100 dark:bg-indigo-900/50' : ''}" onclick={(e) => toggle(e, v.id)}>
+				<tr data-run={v.id} class="scroll-mt-16 cursor-pointer align-top transition-colors duration-700 hover:bg-slate-50 {app.flashRun === v.id ? 'bg-indigo-100' : ''}" onclick={(e) => toggle(e, v.id)}>
 					<td class="px-3 py-2">
 						<div class="flex flex-col items-start gap-1">
 							<CopyBtn text={v.id} label="⧉ ID" />
 							{#if ACTIVE.has(v.status)}<Pill text={STATUS_RU[v.status]} kind="run" />{:else if v.status !== "done"}<Pill text={STATUS_RU[v.status] || v.status} kind="warn" />{/if}
 							{#if !ACTIVE.has(v.status)}<button type="button" onclick={() => deleteRunRow(v.id)} title="убрать кейс из запуска: итоги пересчитаются"
-								class="rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40">✕ убрать</button>{/if}
+								class="rounded-md px-1.5 py-0.5 text-[11px] text-slate-400 hover:bg-rose-50 hover:text-rose-600">✕ убрать</button>{/if}
 						</div>
 					</td>
 					<td class="px-3 py-2">
-						<div class="font-mono text-xs font-semibold text-slate-700 dark:text-slate-200">
+						<div class="font-mono text-xs font-semibold text-slate-700">
 							<a href="#case={v.case_id}" onclick={(e) => { e.preventDefault(); openCase(v.case_id); }} class="hover:underline" title="разбор кейса">{v.case_id}</a>
 							<span class="font-sans font-normal text-slate-500">· {v.title}</span>
 						</div>
 						<div class="flex max-w-[680px] items-start gap-2">
-							<div class="flex-1 whitespace-pre-wrap text-xs text-slate-700 dark:text-slate-200">{v.steps_text}</div>
+							<div class="flex-1 whitespace-pre-wrap text-xs text-slate-700">{v.steps_text}</div>
 							<CopyBtn text={v.steps_text} label="⧉" />
 						</div>
 						{#if v.verdict && v.verdict_reason}
-							<div class="mt-1 max-w-[680px] rounded-md px-2 py-1 text-[12px] leading-snug {v.verdict === 'pass' ? 'bg-emerald-50 text-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-300' : 'bg-rose-50 text-rose-800 dark:bg-rose-950/40 dark:text-rose-300'}">{v.verdict === "pass" ? "✓" : "✗"} {v.verdict_reason}</div>
+							<div class="mt-1 max-w-[680px] rounded-md px-2 py-1 text-[12px] leading-snug {v.verdict === 'pass' ? 'bg-emerald-50 text-emerald-800' : 'bg-rose-50 text-rose-800'}">{v.verdict === "pass" ? "✓" : "✗"} {v.verdict_reason}</div>
 						{:else if v.error}
-							<div class="mt-1 max-w-[680px] rounded-md bg-amber-50 px-2 py-1 text-[12px] text-amber-900 dark:bg-amber-950/40 dark:text-amber-200">{v.error}</div>
+							<div class="mt-1 max-w-[680px] rounded-md bg-amber-50 px-2 py-1 text-[12px] text-amber-900">{v.error}</div>
 						{:else if ACTIVE.has(v.status) && v.last_step}
 							<div class="mt-1 text-[12px] text-slate-500">шаг {v.steps}: {v.last_step}</div>
 						{/if}
@@ -105,7 +105,7 @@
 					<td class="px-3 py-2 text-right text-xs tabular-nums">{v.steps}</td>
 				</tr>
 				{#if openRows.has(v.id)}
-					<tr><td colspan="5" class="min-w-0 break-words bg-slate-50 px-4 py-3 text-xs dark:bg-slate-800/40"><ResultDetail {v} /></td></tr>
+					<tr><td colspan="5" class="min-w-0 break-words bg-slate-50 px-4 py-3 text-xs"><ResultDetail {v} /></td></tr>
 				{/if}
 			{:else}
 				<tr><td colspan="5" class="px-3 py-8 text-center text-xs text-slate-500">пока пусто</td></tr>

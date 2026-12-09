@@ -49,8 +49,9 @@ cat <<TXT
 
 $(printf '\033[1m')Mimic готов в $ROOT$(printf '\033[0m') · панель $URL
 Всё — в этой папке: кейсы cases/, свои инструменты агента tools/, настройки config.yaml, запуски .mimic/.
+Кейсы проходит сам агент, в котором вы работаете: bin/mimic run <кейс> открывает кейс в Chrome и пишет каждый шаг.
 
-Последний шаг — расширение в Chrome (один раз): chrome://extensions → «Режим разработчика» →
-«Загрузить распакованное» → $ROOT/extension. Значок Mimic покажет ON.
+Последний шаг — расширение в Chrome (один раз; если Mimic в Chrome уже есть из другой копии — не нужно):
+chrome://extensions → «Режим разработчика» → «Загрузить распакованное» → $ROOT/extension. Значок Mimic покажет ON.
 Команды: bin/mimic status · bin/mimic --help
 TXT

@@ -15,12 +15,21 @@ def fake_claude(monkeypatch, tmp_path):
     script.write_text(f"#!/bin/sh\nexec {sys.executable} {config.REPO / 'tests' / 'fake_claude.py'} \"$@\"\n")
     script.chmod(0o755)
     monkeypatch.setenv("MIMIC_CLAUDE_BIN", str(script))
+    monkeypatch.setenv("MIMIC_HARNESS", "claude")
     return script
 
 
 def _case():
     return cases.save("demo", {"title": "Демо", "url": "{panel}/demo/todo.html", "steps": "Добавь задачу",
                                "expect": "Задача в списке"})
+
+
+def test_self_mode_never_starts_a_background_agent(home):
+    run = runner.create(_case())
+    out = runner.execute(run["id"])
+    assert out["status"] == "error" and "harness: self" in out["error"]
+    v = judge.execute(run["id"])
+    assert v["status"] == "error" and f"bin/mimic judge {run['id']}" in v["error"]
 
 
 def test_run_done_then_judge(bridge, fake_claude):

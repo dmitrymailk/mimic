@@ -252,6 +252,44 @@ def test_terminal_browser_records_agent_check(bridge, home):
     assert run("browser", "click", "1").returncode != 0
 
 
+def test_self_run_opens_case_for_the_agent(bridge, home):
+    from mimic import cases, live, runner
+
+    cases.save("demo", {"title": "Демо", "url": "http://example.test/", "steps": "Добавь задачу «Молоко»",
+                        "expect": "Задача в списке"})
+    cases.save("demo2", {"title": "Демо 2", "url": "http://example.test/", "steps": "Удали задачу"})
+    env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent),
+               MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))
+    env.pop("MIMIC_RUN_DIR", None)
+    run = lambda *a: subprocess.run([sys.executable, "-m", "mimic", *a], cwd=config.REPO, env=env,  # noqa: E731
+                                    capture_output=True, text=True, timeout=60)
+    out = run("run", "demo", "demo2", "--label", "проба")
+    assert out.returncode == 0, out.stderr
+    assert "проходишь ты сам" in out.stdout and "Добавь задачу «Молоко»" in out.stdout and "[2] input" in out.stdout
+    assert "bin/mimic run demo2 --label 'проба'" in out.stdout and "bin/mimic finish" in out.stdout
+    rid = live.state()["run"]
+    started = runner.load(rid)
+    assert started["case_id"] == "demo" and started["label"] == "проба" and started["origin"] == "agent"
+    c = Client(env)
+    try:
+        c.send("initialize", {"protocolVersion": "2025-06-18", "capabilities": {},
+                              "clientInfo": {"name": "test", "version": "1"}})
+        c.send("notifications/initialized", notify=True)
+        res = c.tool("click", ref=1, what="кнопка Добавить")
+        assert not res.get("isError"), res
+        assert [s["caption"] for s in runner.steps(rid)] == ["Открыта страница http://example.test/",
+                                                             "Клик: кнопка Добавить"]
+        assert rid in c.tool("finish", status="passed", summary="Задача добавлена.")["content"][0]["text"]
+    finally:
+        c.close()
+    out = run("judge", rid)
+    assert out.returncode == 0 and "Судишь ты сам" in out.stdout and f"--run {rid}" in out.stdout, out.stderr
+    out = run("verdict", "pass", "--run", rid, "--cause", "ok", "--reason", "Задача видна на шаге 2.", "--steps", "2")
+    assert out.returncode == 0, out.stderr
+    final = runner.load(rid)
+    assert final["status"] == "done" and final["verdict"]["verdict"] == "pass" and final["verdict"]["by"] == "agent"
+
+
 def test_tab_tools_hide_foreign_tabs(bridge, home):
     env = dict(os.environ, PYTHONPATH=str(config.REPO), MIMIC_ROOT=str(home.parent),
                MIMIC_BRIDGE_PORT=str(config.BRIDGE_PORT))

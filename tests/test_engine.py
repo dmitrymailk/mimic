@@ -7,7 +7,7 @@ from tests.conftest import foreign_copy
 
 
 def _settings(**kw):
-    s = dict(config.DEFAULT_SETTINGS)
+    s = dict(config.DEFAULT_SETTINGS, harness="claude")
     s.update(kw)
     return s
 
@@ -158,29 +158,17 @@ def test_harness_from_env(home, monkeypatch):
     assert config.load_settings()["harness"] == "codex"
 
 
-def test_detect_harness_from_env():
-    assert engine.detect_harness({"CODEX_THREAD_ID": "x", "CLAUDECODE": "1"}) == "codex"
-    assert engine.detect_harness({"QWEN_CODE": "1"}) == "qwen"
-    assert engine.detect_harness({"CLAUDECODE": "1"}) == "claude"
-    assert engine.detect_harness({}) is None
-
-
-def test_setup_adopts_installing_agent(home, monkeypatch):
+def test_self_is_default_and_setup_never_picks_an_agent(home, monkeypatch):
     from mimic import cli
 
-    for k in ("CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT", "QWEN_CODE"):
-        monkeypatch.delenv(k, raising=False)
-    monkeypatch.setenv("CODEX_THREAD_ID", "t1")
+    for k, v in (("CODEX_THREAD_ID", "t1"), ("CLAUDECODE", "1"), ("ZCODE_SESSION_ID", "z1")):
+        monkeypatch.setenv(k, v)
     monkeypatch.setattr(config, "ensure_ports", lambda: (config.BRIDGE_PORT, config.PANEL_PORT, None))
-    config.local_settings_path().write_text("# личное\nmodel:\n  agent: \"m\"\n")
     assert cli.main(["setup"]) == 0
-    assert config.load_settings()["harness"] == "codex"
-    text = config.local_settings_path().read_text()
-    assert text.startswith("# личное") and "agent: \"m\"" in text
-    monkeypatch.setenv("CODEX_THREAD_ID", "")
-    monkeypatch.setenv("QWEN_CODE", "1")
-    assert cli.main(["setup"]) == 0
-    assert config.load_settings()["harness"] == "codex"
+    eng = engine.resolve()
+    assert eng["harness"] == "self" and eng["error"] is None and eng["label"] == engine.SELF_TITLE
+    assert not config.local_value("harness")
+    assert engine.harness_info()["name"] == "self"
 
 
 def test_ports_move_when_another_copy_runs(home, monkeypatch):

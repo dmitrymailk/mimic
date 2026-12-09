@@ -39,7 +39,7 @@ PROVIDERS: dict[str, dict[str, Any]] = {
 }
 
 DEFAULT_SETTINGS: dict[str, Any] = {
-    "harness": "claude",
+    "harness": "self",
     "harness_command": "",
     "provider": "claude",
     "model": "",
@@ -212,12 +212,15 @@ CONFIG_TEMPLATE = """# Настройки Mimic этого проекта (в gi
 # Личное, что не должно попасть в git (свой агент, адрес API, модель), — в .mimic/config.local.yaml в том же
 # формате: его ключи перекрывают эти. Ключи API — в .mimic/secrets.env (ZAI_API_KEY=…, CUSTOM_API_KEY=…, права 600).
 
-# Кто проходит кейсы и судит — ваш агент-CLI, как он у вас настроен (подписка, свои ключи, своя модель):
-#   claude — Claude Code · codex — Codex CLI · qwen — Qwen Code
+# Кто проходит кейсы и судит:
+#   self — сам агент, в котором вы работаете (Claude Code, Codex, ZCode, Qwen Code — любой с терминалом):
+#          bin/mimic run <кейс> открывает ему кейс в вашем браузере и записывает каждый шаг
+#   claude | codex | qwen — фоновые запуски отдельным процессом этого агента-CLI (кнопка «Запустить» в панели,
+#          пачки, параллельно): как он у вас настроен — подписка, свои ключи, своя модель
 harness: {harness}
-# Любой другой агент — своей командой (тогда harness не важен). {{prompt}} — текст задания, {{prompt_file}} — путь
-# к нему, {{mcp_config}} — JSON с MCP-сервером mimic (формат Claude Code). Без {{mcp_config}} агент работает с
-# браузером командами bin/mimic browser … — нужен доступ к терминалу. Пример: "gemini --yolo -p {{prompt}}"
+# Фоновые запуски любым другим агентом — своей командой (тогда harness не важен). {{prompt}} — текст задания,
+# {{prompt_file}} — путь к нему, {{mcp_config}} — JSON с MCP-сервером mimic (формат Claude Code). Без {{mcp_config}}
+# агент работает с браузером командами bin/mimic browser … — нужен доступ к терминалу. Пример: "gemini --yolo -p {{prompt}}"
 harness_command: {harness_command}
 
 model:
@@ -305,7 +308,7 @@ def load_settings() -> dict[str, Any]:
         out["harness"], out["harness_command"] = os.environ["MIMIC_HARNESS"], ""
     if os.environ.get("MIMIC_HARNESS_COMMAND"):
         out["harness_command"] = os.environ["MIMIC_HARNESS_COMMAND"]
-    out["harness"] = str(out["harness"] or "claude").strip().lower()
+    out["harness"] = str(out["harness"] or "self").strip().lower()
     for k in ("auto_judge", "keep_tab", "self_tools"):
         out[k] = bool(out[k])
     if out["provider"] not in PROVIDERS:

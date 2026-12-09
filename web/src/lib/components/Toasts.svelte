@@ -1,10 +1,10 @@
 <script>
 	import { app } from "../state.svelte.js";
 	const KIND = {
-		ok: "border-emerald-300 bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100",
-		bad: "border-rose-300 bg-rose-50 text-rose-900 dark:bg-rose-950 dark:text-rose-100",
-		warn: "border-amber-300 bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100",
-		info: "border-slate-200 bg-white text-slate-800 dark:bg-slate-900 dark:text-slate-100",
+		ok: "border-emerald-300 bg-emerald-50 text-emerald-900",
+		bad: "border-rose-300 bg-rose-50 text-rose-900",
+		warn: "border-amber-300 bg-amber-50 text-amber-900",
+		info: "border-slate-200 bg-white text-slate-800",
 	};
 </script>
 

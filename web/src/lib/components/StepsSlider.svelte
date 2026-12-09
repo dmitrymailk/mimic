@@ -53,17 +53,17 @@
 			{:else}
 				<div class="text-sm text-slate-400">скриншота нет</div>
 			{/if}
-			{#if st.error}<div class="absolute inset-x-3 bottom-3 rounded-lg bg-rose-50/95 px-3 py-1.5 text-xs text-rose-700 shadow dark:bg-rose-950/90 dark:text-rose-300">{st.error}</div>{/if}
+			{#if st.error}<div class="absolute inset-x-3 bottom-3 rounded-lg bg-rose-50/95 px-3 py-1.5 text-xs text-rose-700 shadow">{st.error}</div>{/if}
 		</div>
 		<div class="mt-1 h-4 truncate text-[11px] leading-4 text-slate-400" title={st.url || ""}>{st.url || ""}</div>
 		<div bind:this={strip} class="scroll-thin mt-2 flex gap-1.5 overflow-x-auto pb-1">
 			{#each steps as x, k (x.n)}
 				<button data-k={k} title="{x.n}. {x.caption}" onclick={() => go(k)}
-					class="relative shrink-0 overflow-hidden rounded-md {k === i ? 'ring-2 ring-indigo-500' : 'opacity-70 ring-1 ring-slate-300 hover:opacity-100 dark:ring-white/15'}">
+					class="relative shrink-0 overflow-hidden rounded-md {k === i ? 'ring-2 ring-indigo-500' : 'opacity-70 ring-1 ring-slate-300 hover:opacity-100'}">
 					{#if x.thumb}
 						<img src={shot(runId, x.thumb)} alt="" class="h-14 w-24 object-cover object-top" loading="lazy" />
 					{:else}
-						<div class="grid h-14 w-24 place-items-center bg-slate-100 text-[10px] text-slate-400 dark:bg-white/5">{x.n}</div>
+						<div class="grid h-14 w-24 place-items-center bg-slate-100 text-[10px] text-slate-400">{x.n}</div>
 					{/if}
 					{#if x.error}<span class="absolute right-1 top-1 size-2 rounded-full bg-rose-500"></span>{/if}
 				</button>
